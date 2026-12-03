@@ -648,6 +648,14 @@ html[data-theme="light"]{
 }
 .tbtn{margin-left:auto;width:38px;height:38px;border-radius:50%;flex:0 0 auto;border:1.5px solid var(--line-2);background:var(--card-2);display:grid;place-items:center;font-size:17px;line-height:1}
 .tbtn + .avatar{margin-left:0}
+.conn{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:99px;border:1px solid;font:inherit;font-size:9.5px;font-weight:800;letter-spacing:.04em;white-space:nowrap;text-transform:uppercase;background:transparent}
+.conn i{width:7px;height:7px;border-radius:50%;background:currentColor;flex:0 0 auto}
+.conn.on{color:#22c55e;border-color:rgba(34,197,94,.5);background:rgba(34,197,94,.12);cursor:default}
+.conn.off{color:#ef4444;border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.12);cursor:pointer}
+.conn + .avatar{margin-left:0}
+.avatar.on{border-color:#22c55e}
+.avatar.off{border-color:#ef4444}
+.blk .info b button.sub-link{background:none;border:0;padding:0;margin:0;font:inherit;color:inherit;text-align:left;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
 .mvcol{display:flex;flex-direction:column;gap:3px;flex:0 0 auto;margin-left:2px}
 .mv{width:30px;height:24px;border-radius:8px;border:1px solid var(--line-2);background:var(--card-2);color:var(--txt);font-size:14px;line-height:1;display:grid;place-items:center;padding:0}
 .mv.ph{visibility:hidden;pointer-events:none}
@@ -762,6 +770,7 @@ html[data-theme="light"]{
         </div>
       </div>
       <button class="tbtn" id="themeBtn" data-act="toggleTheme" aria-label="Alternar modo diurno e noturno" title="Modo diurno/noturno">☀️</button>
+      <button class="conn off" id="connBadge" type="button"><i></i><span>Não conectado</span></button>
       <button class="avatar" id="topAvatar" data-act="editProfile" aria-label="Perfil"></button>
     </div>
   </header>
@@ -820,6 +829,15 @@ const ROMAN = ["I","II","III","IV"];
 function dayName(n, short){
   const d = DAYS.find(x=>x.n === Number(n));
   return d ? (short ? d.short : d.long) : "—";
+}
+/* nome da matéria num bloco da agenda: vira atalho para abrir a matéria */
+function blocoNome(c, b){
+  const nome = esc(b.disciplina || "Estudo");
+  const nb = norm(b.disciplina || "");
+  if(!nb) return nome;
+  const s = c.subjects.find(x=>norm(x.name) === nb) ||
+            c.subjects.find(x=>{ const nx = norm(x.name); return nx && (nx.includes(nb) || nb.includes(nx)); });
+  return s ? `<button type="button" class="sub-link" data-act="openSubject" data-sid="${s.id}" title="Abrir a matéria">${nome}</button>` : nome;
 }
 function norm(s){
   return String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim();
@@ -1168,7 +1186,16 @@ function renderTopbar(){
   const sub = document.getElementById("brandSub");
   sub.textContent = c ? c.name : "Nenhum concurso ainda";
   syncThemeBtn();
+  const on = !!(cloud && cloud.session);
+  const cb = document.getElementById("connBadge");
+  if(cb){
+    cb.className = "conn " + (on ? "on" : "off");
+    cb.innerHTML = "<i></i><span>" + (on ? "Conectado" : "Não conectado") + "</span>";
+    if(on) cb.removeAttribute("data-act"); else cb.setAttribute("data-act", "cloudLogin");
+    cb.title = on ? "Conta conectada" : "Toque para entrar na sua conta";
+  }
   const av = document.getElementById("topAvatar");
+  av.classList.toggle("on", on); av.classList.toggle("off", !on);
   av.innerHTML = photoURL()
     ? '<img src="'+photoURL()+'" alt="foto">'
     : esc(initials());
@@ -1282,7 +1309,7 @@ function viewHome(c){
                  const sub = c.subjects.find(x=>norm(x.name) === norm(b.disciplina));
                  return `<div class="blk" style="padding:9px 10px">
                    <div class="hr">${esc(b.horario || fmtMin(b.minutos))}</div>
-                   <div class="info"><b><span class="dot-sub" style="background:${sub?sub.color:"var(--line-2)"}"></span>${esc(b.disciplina || "Estudo")}</b>
+                   <div class="info"><b><span class="dot-sub" style="background:${sub?sub.color:"var(--line-2)"}"></span>${blocoNome(c, b)}</b>
                      ${b.foco ? `<div class="foco">${esc(b.foco)}</div>` : ""}</div>
                  </div>`;
                }).join("") + (blocosHoje.length > 4 ? `<p class="tiny muted" style="margin-top:8px">+${blocosHoje.length-4} bloco(s) hoje</p>` : "") + "</div>"
@@ -1817,7 +1844,7 @@ function viewAgenda(c){
         return `<div class="blk">
           <div class="hr">${esc(b.horario || (b.minutos ? fmtMin(b.minutos) : "—"))}</div>
           <div class="info">
-            <b><span class="dot-sub" style="background:${sub?sub.color:"var(--line-2)"}"></span>${esc(b.disciplina || "Estudo")}</b>
+            <b><span class="dot-sub" style="background:${sub?sub.color:"var(--line-2)"}"></span>${blocoNome(c, b)}</b>
             ${b.foco ? `<div class="foco">${esc(b.foco)}</div>` : ""}
             ${b.metodologia ? `<div class="met">${esc(b.metodologia)}</div>` : ""}
             ${b.minutos ? `<div class="met">${fmtMin(b.minutos)}</div>` : ""}
@@ -3424,7 +3451,7 @@ function viewRotina(c){
         return `<div class="rot-bar" style="grid-template-columns:1fr 96px auto;align-items:center">
           <b style="display:flex;align-items:center;gap:7px"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:${s.color};flex:0 0 auto"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(s.name)}</span></b>
           <span class="track" style="margin-top:0;height:7px"><i style="width:${p? Math.max(6,(p/maxQ)*100):0}%;background:${s.color}"></i></span>
-          <input class="input" style="width:74px;min-height:38px;text-align:center;padding:0 6px" type="number" inputmode="numeric" min="0" max="999" step="1" name="peso_${s.id}" value="${p||""}" placeholder="0" aria-label="Questões de ${esc(s.name)}">
+          <input class="input" style="width:74px;min-height:38px;text-align:center;padding:0 6px" type="number" inputmode="decimal" min="0" max="9999" step="any" name="peso_${s.id}" value="${p||""}" placeholder="0" aria-label="Pontos de ${esc(s.name)}">
         </div>`;
       }).join("")
     : `<div class="empty"><b>Nenhuma matéria</b>Crie matérias para montar a rotina.</div>`;
@@ -3451,10 +3478,11 @@ function viewRotina(c){
     </div>
 
     <div class="card">
-      <div class="card-title"><h3>⚖️ Quantas questões caem</h3></div>
-      <p class="hint" style="margin-bottom:10px">O número de questões é o peso: matéria que cai mais aparece mais vezes na rotina.</p>
+      <div class="card-title"><h3>⚖️ Peso das matérias (pontos)</h3><span class="sp"></span>
+        <button type="button" class="btn xs" data-act="rotIA">🤖 Jogar na IA</button></div>
+      <p class="hint" style="margin-bottom:10px">Os pontos são o peso: matéria que vale mais aparece mais vezes na rotina.</p>
       <div class="rot-chart">${pesoTxt}</div>
-      ${somaQ ? `<p class="hint" style="margin-top:10px">Total da prova: <b>${somaQ}</b> questões.</p>` : ""}
+      ${somaQ ? `<p class="hint" style="margin-top:10px">Total: <b>${Math.round(somaQ*100)/100}</b> pontos.</p>` : ""}
     </div>
 
     <div class="card">
@@ -3572,6 +3600,123 @@ ACTIONS.editMeta = (el)=>{
     saveDB(); render(); toast("Tempo necessário agora é " + c.hoursTarget + "h");
     return true;
   });
+};
+
+/* ---------- Jogar na IA: prompt + JSON de pontos por matéria ---------- */
+function iaJsonBase(c, banca){
+  return JSON.stringify({
+    concurso: c.name,
+    banca: banca || "",
+    criterio: "pontos",
+    materias: c.subjects.map(s=>({ materia: s.name, pontos: 0 }))
+  }, null, 2);
+}
+function iaPrompt(c, banca){
+  return "Crie um JSON seguindo exatamente o mesmo padrão do JSON abaixo, sem mudar nada na estrutura, nos nomes dos campos nem nos nomes das matérias. " +
+    "Faça uma pesquisa sobre o peso das matérias do concurso \"" + c.name + "\", seguindo o padrão da banca " + (banca || "[informe a banca]") +
+    " (edital, provas anteriores e distribuição de questões e pontos), e preencha o campo \"pontos\" de cada matéria com o peso dela em pontos (número maior que 0, pode usar decimais; não deixe tudo em 0), " +
+    "para que eu possa estudar de acordo com a prioridade de cada matéria: quanto mais pontos, maior a prioridade. " +
+    "Responda somente com o JSON, sem texto extra e sem markdown.\n\n" + iaJsonBase(c, banca);
+}
+/* lê o JSON devolvido pela IA e casa cada matéria pelo nome (aceita vários formatos) */
+function numeroDe(v){
+  if(typeof v === "number") return isFinite(v) ? v : null;
+  if(typeof v === "string"){
+    const m = v.replace(/\s/g, "").match(/-?\d+(?:[.,]\d+)?/);
+    return m ? Number(m[0].replace(",", ".")) : null;
+  }
+  return null;
+}
+function itemIA(it, chave){
+  /* devolve { nome, pts } de um item da lista, seja qual for o nome dos campos */
+  if(Array.isArray(it)) return { nome: String(it[0] == null ? "" : it[0]), pts: numeroDe(it[1]) };
+  if(!it || typeof it !== "object"){
+    return chave != null ? { nome: String(chave), pts: numeroDe(it) } : { nome:"", pts:null };
+  }
+  const NOMES = ["materia","matéria","nome","disciplina","name","subject","title","titulo"];
+  const PTS = ["pontos","pontuacao","pontuação","peso","valor","points","weight","score","nota"];
+  const ks = Object.keys(it);
+  const kn = ks.find(k=> NOMES.indexOf(norm(k)) >= 0 || NOMES.indexOf(k.toLowerCase()) >= 0);
+  const kp = ks.find(k=> PTS.indexOf(norm(k)) >= 0 || PTS.indexOf(k.toLowerCase()) >= 0);
+  let nome = kn ? it[kn] : (chave != null ? chave : "");
+  if(!nome){ const ks2 = ks.find(k=>typeof it[k] === "string" && numeroDe(it[k]) == null); if(ks2) nome = it[ks2]; }
+  let pts = kp ? numeroDe(it[kp]) : null;
+  if(pts == null){
+    const kn2 = ks.find(k=> k !== kn && numeroDe(it[k]) != null && typeof it[k] !== "boolean");
+    if(kn2) pts = numeroDe(it[kn2]);
+  }
+  if(pts == null && kp && it[kp] && typeof it[kp] === "object") pts = itemIA(it[kp]).pts;
+  return { nome: String(nome || ""), pts };
+}
+function lerPontosIA(c, txt){
+  let limpo = String(txt || "").replace(/```json|```/gi, "").trim();
+  let j = null;
+  try{ j = JSON.parse(limpo); }catch(e){
+    const a = limpo.search(/[\[{]/), b = Math.max(limpo.lastIndexOf("}"), limpo.lastIndexOf("]"));
+    if(a >= 0 && b > a){ try{ j = JSON.parse(limpo.slice(a, b + 1)); }catch(e2){} }
+  }
+  if(j == null || typeof j !== "object") return { erro:"json" };
+  let base = Array.isArray(j) ? j : null;
+  if(!base){
+    const cand = ["materias","matérias","disciplinas","pesos","itens","resultado","pontos","data"];
+    const k = Object.keys(j).find(x=> cand.indexOf(x.toLowerCase()) >= 0 && j[x] && typeof j[x] === "object");
+    base = k ? j[k] : j;
+  }
+  let itens = [];
+  if(Array.isArray(base)) itens = base.map(it=>itemIA(it));
+  else if(base && typeof base === "object") itens = Object.keys(base).map(k=>itemIA(base[k], k));
+  if(!itens.length) return { erro:"estrutura" };
+  const pesos = {}, faltou = [];
+  let lidos = 0;
+  itens.forEach(({ nome, pts })=>{
+    const nn = norm(nome);
+    if(!nn || pts == null || pts < 0) return;
+    lidos++;
+    const sub = c.subjects.find(x=>norm(x.name) === nn) ||
+                c.subjects.find(x=>{ const nx = norm(x.name); return nx && (nx.includes(nn) || nn.includes(nx)); });
+    if(sub) pesos[sub.id] = Math.round(pts * 100) / 100; else faltou.push(String(nome));
+  });
+  const total = Object.keys(pesos).length;
+  const soma = Object.keys(pesos).reduce((a,k)=>a + pesos[k], 0);
+  return { pesos, faltou, total, soma, lidos };
+}
+ACTIONS.rotIA = ()=>{
+  const c = concursoAtual(); if(!c) return;
+  if(!c.subjects.length) return toast("Crie as matérias primeiro");
+  showModal("🤖 Jogar na IA", `
+    <div class="field"><label for="iaBanca">Banca</label>
+      <input id="iaBanca" name="banca" class="input" type="text" maxlength="60" value="${esc(c.banca || "")}" placeholder="Ex: Vunesp, FGV, Cebraspe"></div>
+    <div class="field"><label for="iaPrompt">1. Copie o prompt e cole na sua IA</label>
+      <textarea id="iaPrompt" class="input" readonly style="min-height:120px;font-size:11px"></textarea>
+      <button type="button" class="btn sm block" style="margin-top:8px" id="iaCopy">📋 Copiar prompt + JSON</button></div>
+    <div class="field"><label for="iaJson">2. Cole aqui o JSON que a IA devolveu</label>
+      <textarea id="iaJson" name="json" class="input" style="min-height:120px;font-size:11px" placeholder='{"materias":[{"materia":"...","pontos":0}]}'></textarea></div>
+  `, "Aplicar pontos", (vals)=>{
+    const banca = String(vals.banca || "").trim();
+    if(banca) c.banca = banca;
+    if(!String(vals.json || "").trim()) return toast("Cole o JSON da IA primeiro") || false;
+    const res = lerPontosIA(c, vals.json);
+    if(res.erro === "json") return toast("Não consegui ler esse JSON") || false;
+    if(res.erro === "estrutura") return toast("Não achei a lista de matérias no JSON") || false;
+    if(!res.total) return toast("Nenhuma matéria do JSON bate com as suas") || false;
+    if(!(res.soma > 0)) return toast("A IA devolveu todos os pontos em 0. Peça para ela preencher de novo.") || false;
+    const novo = Object.assign({}, lerRotinaForm(c));
+    novo.pesos = Object.assign({}, novo.pesos, res.pesos);
+    ensureRotina(c).config = novo;
+    saveDB(); render();
+    toast("Pontos aplicados em " + res.total + (res.total === 1 ? " matéria" : " matérias") + (res.faltou.length ? " · " + res.faltou.length + " não encontrada(s)" : ""));
+    return true;
+  }, { after: ()=>{
+    const ban = document.getElementById("iaBanca"), box = document.getElementById("iaPrompt"), btn = document.getElementById("iaCopy");
+    const atual = ()=> iaPrompt(c, ban.value.trim());
+    box.value = atual();
+    ban.addEventListener("input", ()=>{ box.value = atual(); });
+    btn.addEventListener("click", ()=>{
+      if(!ban.value.trim()) return toast("Informe a banca primeiro");
+      c.banca = ban.value.trim(); saveDB();
+      copiarTexto(atual(), ()=>toast("Prompt copiado. Cole na IA."));
+    });
+  }});
 };
 
 ACTIONS.openRotina = ()=>{ ui.tab = "rotina"; render(); };
@@ -4271,6 +4416,103 @@ const EXEMPLO_QUESTOES = `{
   ]
 }`;
 
+/* ---------- prompt pronto para colar na IA (questões, cards, definições, caça-palavras) ---------- */
+const PROMPT_TIPOS = {
+  questoes:{ label:"❓ Questões (JSON)", qtd:10 },
+  card:    { label:"🃏 Cards",           qtd:15 },
+  def:     { label:"📝 Definições",      qtd:10 },
+  ws:      { label:"🔎 Caça-palavras",   qtd:12 }
+};
+function promptIA(tipo, o){
+  const alvo = "do tema \"" + o.tema + "\" (matéria: " + o.materia + ")";
+  const banca = o.banca ? ", seguindo o padrão da banca " + o.banca : "";
+  const regraLinha = "Responda SOMENTE com uma linha por item, sem numeração, sem aspas, sem marcadores, sem cabeçalho e sem texto extra. " +
+    "Use exatamente UMA vírgula por linha, separando as duas partes: NÃO use nenhuma outra vírgula na linha (troque por ponto e vírgula, \"e\" ou travessão), " +
+    "porque cada vírgula quebra o texto na importação.";
+  if(tipo === "questoes"){
+    return "Gere " + o.qtd + " questões de múltipla escolha " + alvo + ", com níveis mistos entre difícil, médio e fácil, de forma aleatória e sem informar o nível de dificuldade de cada questão" + banca + ". " +
+      "Siga exatamente o mesmo formato do JSON de exemplo abaixo, sem mudar nenhum nome de campo. " +
+      "Regras: cada questão tem 5 opções; \"correta\" é a posição da resposta certa começando em 0 (0 = primeira opção); varie a posição da resposta certa entre as questões; \"explicacao\" curta e objetiva; " +
+      "coloque o tema no campo \"titulo\" e pode remover o campo \"_comentario\". Responda somente com o JSON, sem texto extra e sem markdown.\n\n" + EXEMPLO_QUESTOES;
+  }
+  if(tipo === "card"){
+    return "Gere " + o.qtd + " cards de estudo sobre o tema \"" + o.tema + "\" (matéria: " + o.materia + ")" + banca + ". " +
+      "Cada card tem um título curto (o termo, o conceito ou uma pergunta curta, que vai na frente do card) e uma definição objetiva e fácil de memorizar, com até 200 caracteres (que vai no verso), no estilo do que costuma cair em prova. " +
+      "Formato exato de cada linha:\ntítulo,definição\n\n" + regraLinha + "\n\nExemplo:\nCrase,Fusão da preposição A com o artigo A\nSujeito,Termo sobre o qual se declara algo";
+  }
+  if(tipo === "def"){
+    return "Gere " + o.qtd + " definições sobre o tema \"" + o.tema + "\" (matéria: " + o.materia + ")" + banca + ". " +
+      "Cada item tem o termo ou conceito-chave (curto) e a definição completa e precisa, como aparece em lei, doutrina ou edital, com até 300 caracteres. " +
+      "Formato exato de cada linha:\ntermo,definição\n\n" + regraLinha + "\n\nExemplo:\nPredicado,O que se declara sobre o sujeito da oração\nCoesão,Ligação entre as partes do texto por meio de conectivos e referências";
+  }
+  return "Gere " + o.qtd + " palavras-chave sobre o tema \"" + o.tema + "\" (matéria: " + o.materia + ")" + banca + " para montar um caça-palavras. " +
+    "Use APENAS SUBSTANTIVOS (nada de verbos, adjetivos ou advérbios): somente palavras que ajudem a decorar e fixar esse tema específico. " +
+    "Cada item deve ser UMA só palavra, de 3 a 14 letras, sem espaços, sem hífen e sem números (acentos são permitidos), em MAIÚSCULAS. " +
+    "Responda SOMENTE com as palavras separadas por vírgula, todas numa única linha, sem quebra de linha, sem numeração, sem marcadores, sem definição e sem texto extra.\n\n" +
+    "Exemplo (tema: Estruturação do texto: relações entre ideias):\nCOESÃO,CONCESSAO,CAUSA,ANÁFORA";
+}
+function promptBox(tipos, tipoIni, ctx){
+  const root = document.getElementById("exemploRoot");
+  const sel = tipos.length > 1
+    ? `<div class="field"><label for="pbTipo">Para quê?</label><select id="pbTipo" class="input">${tipos.map(k=>`<option value="${k}" ${k === tipoIni ? "selected" : ""}>${PROMPT_TIPOS[k].label}</option>`).join("")}</select></div>`
+    : "";
+  root.innerHTML = `
+    <div class="modal-backdrop" data-act="closeExemplo"></div>
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3>🤖 Prompt pronto para a IA</h3>
+        <button class="icon-btn sm" data-act="closeExemplo" aria-label="Fechar">✕</button>
+      </div>
+      <div class="modal-body">
+        ${sel}
+        <div class="two">
+          <div class="field"><label for="pbQtd">Quantidade</label>
+            <input id="pbQtd" class="input" type="number" min="1" max="100" step="1" inputmode="numeric" value="${PROMPT_TIPOS[tipoIni].qtd}"></div>
+          <div class="field"><label for="pbBanca">Banca (opcional)</label>
+            <input id="pbBanca" class="input" type="text" maxlength="60" value="${esc(ctx.c && ctx.c.banca || "")}" placeholder="Ex: Vunesp"></div>
+        </div>
+        <div class="field"><label for="pbTema">Tema</label>
+          <input id="pbTema" class="input" type="text" maxlength="120" value="${esc(ctx.t.name)}"></div>
+        <div class="field"><label for="pbTexto">Prompt</label>
+          <textarea id="pbTexto" class="input" readonly style="min-height:150px;font-size:11px"></textarea></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn ghost" data-act="closeExemplo">Fechar</button>
+        <button type="button" class="btn primary" id="pbCopy">📋 Copiar prompt</button>
+      </div>
+    </div>`;
+  root.classList.add("open");
+  const g = id=>document.getElementById(id);
+  const tipoAtual = ()=> g("pbTipo") ? g("pbTipo").value : tipoIni;
+  const montar = ()=> promptIA(tipoAtual(), {
+    qtd: Math.max(1, Math.min(100, Math.round(Number(g("pbQtd").value) || PROMPT_TIPOS[tipoAtual()].qtd))),
+    tema: g("pbTema").value.trim() || ctx.t.name,
+    materia: ctx.s.name,
+    banca: g("pbBanca").value.trim()
+  });
+  const atualizar = ()=>{ g("pbTexto").value = montar(); };
+  ["pbQtd","pbBanca","pbTema"].forEach(id=> g(id).addEventListener("input", atualizar));
+  if(g("pbTipo")) g("pbTipo").addEventListener("change", ()=>{ g("pbQtd").value = PROMPT_TIPOS[tipoAtual()].qtd; atualizar(); });
+  g("pbCopy").addEventListener("click", ()=>{
+    const b = g("pbBanca").value.trim();
+    if(b && ctx.c && ctx.c.banca !== b){ ctx.c.banca = b; saveDB(); }
+    copiarTexto(montar(), ()=> toast("Prompt copiado. Cole na sua IA."));
+  });
+  atualizar();
+}
+ACTIONS.promptQuestoes = (el)=>{
+  const f = findTopicById(el.dataset.tid); if(!f) return;
+  promptBox(["questoes"], "questoes", { c: concursoAtual(), s: f.subject, t: f.topic });
+};
+ACTIONS.promptPares = ()=>{
+  const sel = document.getElementById("ipTopic");
+  const f = sel && findTopicById(sel.value);
+  if(!f) return toast("Escolha o conteúdo primeiro");
+  const marcado = n=>{ const x = document.querySelector('#modalForm [name="' + n + '"]'); return !!(x && x.checked); };
+  const ini = marcado("kCard") ? "card" : marcado("kDef") ? "def" : marcado("kWs") ? "ws" : "card";
+  promptBox(["card","def","ws"], ini, { c: concursoAtual(), s: f.subject, t: f.topic });
+};
+
 ACTIONS.exemploQuestoes = ()=>{
   exemploBox("Exemplo de questões (JSON)", EXEMPLO_QUESTOES,
     "<b style='color:var(--txt)'>Use esse JSON como base e peça a uma inteligência artificial para criar mais questões sobre esse conteúdo específico!</b> " +
@@ -4289,6 +4531,7 @@ ACTIONS.importQuestions = (el)=>{
       <textarea id="impQs" name="json" class="input" style="min-height:140px;font-size:12px" placeholder='{"titulo":"...","questoes":[{"pergunta":"...","opcoes":["A","B","C","D","E"],"correta":1,"explicacao":"..."}]}'></textarea>
       <div class="hint">Aceita <b>{ "questoes": [...] }</b> ou uma lista <b>[...]</b>. Campos: pergunta, opcoes, correta, explicacao.</div>
       <button type="button" class="btn sm ghost block" style="margin-top:8px" data-act="exemploQuestoes">ℹ️ Ver exemplo de JSON</button>
+      <button type="button" class="btn sm block" style="margin-top:8px" data-act="promptQuestoes" data-tid="${t.id}">🤖 Copiar prompt pronto para a IA</button>
     </div>
     <div class="field">
       <label for="impQsFile">ou escolha o arquivo</label>
@@ -4531,6 +4774,19 @@ function parsePares(raw){
   return pares;
 }
 
+/* lista só de palavras (caça-palavras): uma por linha, ou separadas por vírgula numa linha */
+function parsePalavras(raw){
+  const linhas = String(raw||"").replace(/\r/g,"").split("\n").map(l=>l.trim()).filter(Boolean);
+  const limpa = x => String(x).replace(/^\s*(?:[-•*]+|\d+[.)\-–])\s*/, "").trim();
+  const out = [];
+  if(linhas.length === 1 && linhas[0].indexOf(",") >= 0){
+    linhas[0].split(",").map(limpa).forEach(w=>{ if(w && !/\s/.test(w)) out.push(w); });
+  }else{
+    linhas.forEach(l=>{ const w = limpa(l.split(",")[0]); if(w) out.push(w); });
+  }
+  return out;
+}
+
 const EXEMPLO_PARES = "Crase,Fusão da preposição A com o artigo A,Sujeito,Termo sobre o qual se declara algo,Predicado,O que se declara sobre o sujeito";
 ACTIONS.exemploPares = ()=>{
   exemploBox("Exemplo de cards (nome,definição)", EXEMPLO_PARES,
@@ -4559,8 +4815,11 @@ ACTIONS.importPairs = (el)=>{
     <div class="field">
       <label for="ipTxt">Cole aqui (um por linha)</label>
       <textarea id="ipTxt" name="texto" class="input" style="min-height:150px" placeholder="FUTEBOL,É um esporte onde jogadores jogam num campo e quem fizer gols ganha&#10;REGRA DE 3,É uma regra na matemática que avalia grandezas diferentes"></textarea>
-      <div class="hint">Formato: <b>nome,definição</b>. A primeira vírgula separa as duas partes. Cuidado: vírgula extra dentro da definição quebra o texto.</div>
-      <button type="button" class="btn xs ghost" style="margin-top:8px" data-act="exemploPares">ℹ️ Ver exemplo</button>
+      <div class="hint">Formato: <b>nome,definição</b>. A primeira vírgula separa as duas partes. Cuidado: vírgula extra dentro da definição quebra o texto. Só para caça-palavras, dá para colar apenas as palavras, separadas por vírgula ou uma por linha.</div>
+      <div class="row" style="gap:8px;margin-top:8px">
+        <button type="button" class="btn xs ghost" data-act="exemploPares">ℹ️ Ver exemplo</button>
+        <button type="button" class="btn xs" data-act="promptPares">🤖 Copiar prompt pronto</button>
+      </div>
     </div>
     <div class="field">
       <label>Importar como</label>
@@ -4571,9 +4830,12 @@ ACTIONS.importPairs = (el)=>{
   `, "Importar", (vals)=>{
     const f = findTopicById(vals.tid); if(!f) return toast("Escolha o conteúdo") || false;
     const t = f.topic;
-    const pares = parsePares(vals.texto);
-    if(!pares.length) return toast("Não achei nenhum par. Use: nome,definição") || false;
     const wCard = !!vals.kCard, wDef = !!vals.kDef, wWs = !!vals.kWs;
+    /* só caça-palavras: aceita lista de palavras sem definição */
+    const pares = (wWs && !wCard && !wDef)
+      ? parsePalavras(vals.texto).map(w=>({ term:w, def:"" }))
+      : parsePares(vals.texto);
+    if(!pares.length) return toast("Não achei nenhum par. Use: nome,definição") || false;
     if(!wCard && !wDef && !wWs) return toast("Marque onde importar") || false;
     const chave = x => String(x||"").trim().toLowerCase();
     let nCard = 0, nDef = 0, nWs = 0, ign = 0;
