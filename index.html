@@ -127,6 +127,7 @@ a{color:var(--accent)}
 }
 .brand-txt{display:flex;flex-direction:column;min-width:0;line-height:1.15}
 .brand-txt b{font-size:15px;letter-spacing:.2px}
+.brand-txt b .ver{font-size:14px;font-weight:800;color:var(--accent);margin-left:5px;letter-spacing:0}
 .brand-txt span{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
 .avatar{
   width:38px;height:38px;border-radius:50%;margin-left:auto;flex:0 0 auto;
@@ -765,7 +766,7 @@ html[data-theme="light"]{
       <div class="brand">
         <div class="logo">📚</div>
         <div class="brand-txt">
-          <b>HelpEstudo</b>
+          <b>HelpEstudo <small class="ver" id="appVer"></small></b>
           <span id="brandSub">Seu concurso</span>
         </div>
       </div>
@@ -804,7 +805,7 @@ html[data-theme="light"]{
 
 /* ---------- constantes ---------- */
 const STORAGE_KEY = "helpestudo_v1";
-const APP_VERSION = "2.2";
+const APP_VERSION = "2.3";
 const DIFFS = [
   { v: 0, label: "Muito difícil" },
   { v: 3, label: "Difícil" },
@@ -942,6 +943,49 @@ function dateBR(iso){
   if(!d) return "";
   return pad(d.getDate())+"/"+pad(d.getMonth()+1)+"/"+d.getFullYear();
 }
+/* guarda as últimas 10 atividades (quem chama salva o banco logo depois) */
+function registrarHistorico(ico, titulo, tid, sid){
+  const f = tid ? findTopicById(tid) : null;
+  let sub = "";
+  if(f) sub = f.subject.name + " · " + f.topic.name;
+  else if(sid){ for(const c of db.concursos){ const sb = c.subjects.find(x=>x.id === sid); if(sb){ sub = sb.name; break; } } }
+  db.historico = Array.isArray(db.historico) ? db.historico : [];
+  db.historico.unshift({
+    id: uid(), ts: new Date().toISOString(), h:true, ico, titulo, sub,
+    sid: f ? f.subject.id : (sid || ""), tid: f ? f.topic.id : ""
+  });
+  db.historico = db.historico.slice(0, 10);
+}
+function quandoTxt(it){
+  const d = new Date(it.ts);
+  if(isNaN(d)) return "";
+  const pad2 = n=>String(n).padStart(2, "0");
+  const hoje = new Date(); hoje.setHours(0,0,0,0);
+  const dia = new Date(d); dia.setHours(0,0,0,0);
+  const dif = Math.round((hoje - dia) / 86400000);
+  const hora = it.h === false ? "" : " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  if(dif === 0) return "hoje" + hora;
+  if(dif === 1) return "ontem" + hora;
+  return pad2(d.getDate()) + "/" + pad2(d.getMonth() + 1) + hora;
+}
+function historicoCardHtml(){
+  const lista = (db.historico || []).slice(0, 10);
+  const rows = lista.map(it=>{
+    const existe = it.tid && findTopicById(it.tid);
+    return `<div class="item"${existe ? ` data-act="histAbrir" data-tid="${it.tid}"` : ""}>
+      <span style="font-size:20px">${esc(it.ico || "•")}</span>
+      <span class="txt"><b>${esc(it.titulo)}</b>${it.sub ? `<span>${esc(it.sub)}</span>` : ""}</span>
+      <span class="right"><span class="tiny muted">${esc(quandoTxt(it))}</span>${existe ? '<span class="chev">›</span>' : ""}</span>
+    </div>`;
+  }).join("");
+  return `
+    <div class="card">
+      <div class="card-title"><h3>🕘 Últimas atividades</h3></div>
+      ${rows ? `<div class="list">${rows}</div><p class="hint">Mostra só as 10 mais recentes. Toque para abrir o conteúdo.</p>`
+             : '<div class="empty">Nada por aqui ainda. Quando você estudar, praticar ou revisar, as 10 últimas atividades aparecem aqui.</div>'}
+    </div>`;
+}
+
 function fmtMin(min){
   min = Math.max(0, Math.round(Number(min) || 0));
   if(min < 60) return min + "min";
@@ -982,6 +1026,7 @@ function newDB(){
     profile: { name:"", photo:"", birthDate:"" },
     concursos: [],
     log: [],          // {id, cid, sid, tid, minutes, date, note}
+    historico: [],    // últimas 10 atividades {id, ts, h, ico, titulo, sub, sid, tid}
     activeId: null
   };
 }
@@ -993,6 +1038,8 @@ function normalize(d){
   out.profile = Object.assign(base.profile, d.profile || {});
   out.concursos = Array.isArray(d.concursos) ? d.concursos : [];
   out.log = Array.isArray(d.log) ? d.log : [];
+  const histAntigo = Array.isArray(d.historico);
+  out.historico = histAntigo ? d.historico.filter(x=>x && x.titulo).slice(0, 10) : [];
 
   // garante que cada concurso/matéria/conteúdo tenha tudo que o app usa
   out.concursos.forEach(c=>{
@@ -1019,7 +1066,12 @@ function normalize(d){
               text: q.text || "",
               options: Array.isArray(q.options) ? q.options.map(o=>String(o)) : [],
               correct: Number(q.correct) || 0,
-              comment: q.comment || ""
+              comment: q.comment || "",
+              hits: Math.max(0, Number(q.hits) || 0),
+              misses: Math.max(0, Number(q.misses) || 0),
+              last: (q.last === "ok" || q.last === "erro") ? q.last : "",
+              lastDate: String(q.lastDate || ""),
+              note: String(q.note || "").slice(0, 1000)
             })).filter(q=>q.text && q.options.length >= 2)
           : [];
         t.ws = t.ws && Array.isArray(t.ws.grid) ? t.ws : null;
@@ -1038,6 +1090,29 @@ function normalize(d){
       });
     });
   });
+
+  // primeira vez com o histórico: monta a partir do que já existe (horas, revisões, práticas)
+  if(!histAntigo){
+    const cand = [];
+    const mapa = {};
+    out.concursos.forEach(c=>c.subjects.forEach(s=>s.topics.forEach(t=>{ mapa[t.id] = { s, t }; })));
+    const sub = tid => mapa[tid] ? mapa[tid].s.name + " · " + mapa[tid].t.name : "";
+    out.log.forEach(l=>{
+      if(!l || !l.date) return;
+      cand.push({ date:l.date, ico:"⏱️", titulo:"Estudou " + fmtMin(l.minutes), sub: sub(l.tid) || String(l.note || ""), tid:l.tid || "", sid: mapa[l.tid] ? mapa[l.tid].s.id : (l.sid || "") });
+    });
+    const nomeTipo = { def:"definições", card:"cards", quiz:"questões", ws:"caça-palavras" };
+    Object.keys(mapa).forEach(tid=>{
+      const { s, t } = mapa[tid];
+      (t.revisoes || []).forEach(r=> cand.push({ date:r.date, ico:"🔁", titulo:"Revisou", sub:sub(tid), tid, sid:s.id }));
+      Object.keys(t.praticas || {}).forEach(k=>{
+        const pr = t.praticas[k]; if(!pr || !pr.data) return;
+        cand.push({ date:pr.data, ico:"🎯", titulo:"Praticou " + (nomeTipo[k] || k) + ": " + pr.acertos + "/" + pr.total, sub:sub(tid), tid, sid:s.id });
+      });
+    });
+    cand.sort((a,b)=> a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+    out.historico = cand.slice(0, 10).map(x=>({ id: uid(), ts: x.date + "T00:00:00", h:false, ico:x.ico, titulo:x.titulo, sub:x.sub, sid:x.sid, tid:x.tid }));
+  }
 
   // agenda: sempre 7 dias, com os blocos normalizados
   out.concursos.forEach(c=>{
@@ -1143,6 +1218,7 @@ function go(tab, opts={}){
   if(opts.sid !== undefined) ui.sid = opts.sid;
   if(opts.tid !== undefined) ui.tid = opts.tid;
   ui.practice = null;                        // tocar numa aba sempre sai do treino
+  ui.mix = null;
   ui.sel = null;
   if(tab !== "practice") ui.psub = null;
   ui.qlist = null;     // e volta para a lista de matérias
@@ -1179,6 +1255,7 @@ function render(){
   renderStrip();
   renderView();
   renderNav();
+  syncMixTimer();
 }
 
 function renderTopbar(){
@@ -1186,6 +1263,8 @@ function renderTopbar(){
   const sub = document.getElementById("brandSub");
   sub.textContent = c ? c.name : "Nenhum concurso ainda";
   syncThemeBtn();
+  const verEl = document.getElementById("appVer");
+  if(verEl) verEl.textContent = "v" + APP_VERSION;
   const on = !!(cloud && cloud.session);
   const cb = document.getElementById("connBadge");
   if(cb){
@@ -1641,7 +1720,9 @@ function viewTopic(c){
   const questoes = (t.questions && t.questions.length)
     ? t.questions.map((q,qi)=>`<div class="item" style="align-items:flex-start">
         <span class="txt"><b>${qi+1}. ${esc(q.text)}</b>
-          <span style="color:var(--xb9c8dd)">${q.options.length} alternativas${q.comment ? " · com comentário" : ""}</span></span>
+          <span style="color:var(--xb9c8dd)">${q.options.length} alternativas${q.comment ? " · com comentário" : ""}</span>
+          <span>${statsChip(q)}</span>
+          ${q.note ? `<span class="tiny" style="white-space:pre-wrap;color:var(--muted)">📝 ${esc(q.note.length > 140 ? q.note.slice(0,140) + "…" : q.note)}</span>` : ""}</span>
         <button class="icon-btn sm" data-act="editQuestion" data-tid="${t.id}" data-qid="${q.id}" title="Editar">✏️</button>
         <button class="icon-btn sm" data-act="delQuestion" data-tid="${t.id}" data-qid="${q.id}" title="Apagar">✕</button>
       </div>`).join("")
@@ -1953,6 +2034,7 @@ function practiceResumo(s){
 
 function viewPractice(c){
   if(ui.practice) return renderRunner(c);
+  if(ui.mix && c) return renderMixWizard(c);
   if(!c){
     return `<div class="page-head"><h2>Praticar</h2></div>
       <div class="card"><div class="empty">Crie um concurso para começar a praticar.</div></div>`;
@@ -2009,6 +2091,7 @@ function viewPractice(c){
   return `
     <div class="page-head"><h2>Praticar</h2></div>
     <p class="muted small" style="margin-bottom:12px">Escolha a matéria e pratique os conteúdos de <b>${esc(c.name)}</b>.</p>
+    <button class="btn block" style="margin-bottom:12px" data-act="mixStart">🔀 Praticar misto</button>
     ${rows ? '<div class="list">'+rows+'</div>'
       : `<div class="empty"><b>Nenhuma matéria ainda</b>Crie uma matéria e dentro dela um conteúdo para começar.
           <button class="btn sm primary" style="margin-top:14px" data-act="setTab" data-tab="subjects">Ir para Matérias</button></div>`}
@@ -2066,6 +2149,8 @@ function salvarPratica(t, tipo, p){
   }
   if(t.progresso) delete t.progresso[tipo];
   t.lastDone = todayISO();
+  const nomeTipo = { def:"definições", card:"cards", quiz:"questões", ws:"caça-palavras" };
+  registrarHistorico("🎯", "Praticou " + (nomeTipo[tipo] || tipo) + ": " + p.hits + "/" + total + " (" + pct + "%)", t.id);
   saveDB();
 }
 function renderResumo(t, p, titulo){
@@ -2125,6 +2210,12 @@ function renderSetupPratica(t, p){
   const prog = (t.progresso || {})[p.type];
   const podeRetomar = prog && prog.pos > 0 && prog.pos < prog.total;
   const nums = [...new Set([5, 10, total])].filter(n=>n > 0 && n <= total).sort((a,b)=>a-b);
+  const dif = p.type === "quiz" ? questoesDificeis(t) : [];
+  const extrasQuiz = p.type === "quiz" ? `
+      <div style="margin-top:14px;display:grid;gap:8px">
+        ${temHistoricoQ(t) && dif.length ? `<button class="btn block" data-act="startDif">🎯 As que tenho mais dificuldade (${dif.length})</button>` : ""}
+        <button class="btn block ghost" data-act="escolherQ">✅ Escolher quais questões</button>
+      </div>` : "";
   return `
     <div class="page-head">
       <button class="back" data-act="endPractice">‹</button>
@@ -2138,16 +2229,18 @@ function renderSetupPratica(t, p){
       <div class="row wrap" style="margin-top:${podeRetomar ? 10 : 16}px;gap:8px">
         ${nums.map(n=>`<button class="btn grow" data-act="startQty" data-q="${n}">${n === total ? "Todas (" + total + ")" : n}</button>`).join("")}
       </div>
+      ${extrasQuiz}
       ${prog && prog.pos >= prog.total ? "" : `<p class="hint" style="margin-top:12px">O progresso fica salvo: se parar no meio, pode continuar depois.</p>`}
     </div>`;
 }
 /* finalizar com confirmação */
 function renderRunner(c){
   const p = ui.practice;
+  if(p.type === "mix") return renderMixRunner(c);
   const found = findTopicById(p.tid);
   if(!found){ ui.practice = null; return viewPractice(c); }
   const t = found.topic;
-  if(p.setup) return renderSetupPratica(t, p);
+  if(p.setup) return p.escolher ? renderEscolherQ(t, p) : renderSetupPratica(t, p);
 
   if(p.type === "def"){
     const items = itensDaPratica(t, p);
@@ -2260,7 +2353,7 @@ function renderRunner(c){
       </div>
       <div class="practice-stage">
         <div class="eyebrow">${esc(t.name)}</div>
-        <div class="qmeta"><span>✔ ${p.hits}</span><span>✖ ${p.misses}</span></div>
+        <div class="qmeta"><span>✔ ${p.hits}</span><span>✖ ${p.misses}</span><span style="margin-left:auto">${statsChip(q)}</span></div>
         <div class="qtext">${esc(q.text)}</div>
         <div class="tiny muted">Escolha a alternativa correta</div>
         ${opcoes}
@@ -2269,6 +2362,7 @@ function renderRunner(c){
             ${q.comment ? `<div style="margin-top:6px">${esc(q.comment)}</div>` : ""}
           </div>` : ""}
       </div>
+      ${qNoteHtml(t, q, respondida, p)}
       <div class="row" style="margin-top:12px">
         ${respondida
           ? `<button class="btn primary grow" data-act="nextQuestion">${i+1 >= items.length ? "Ver resultado" : "Próxima questão ›"}</button>`
@@ -2405,7 +2499,14 @@ document.addEventListener("click", (ev)=>{
   if(!el) return;
   const act = el.dataset.act;
   const handler = ACTIONS[act];
-  if(handler){ ev.preventDefault(); handler(el, ev); }
+  if(handler){
+    ev.preventDefault();
+    if(praticaAtiva() && !ACOES_LIVRES.has(act) && !el.closest("#modalRoot") && !el.closest("#exemploRoot")){
+      pedirSairPratica(()=>handler(el, ev));
+      return;
+    }
+    handler(el, ev);
+  }
 });
 
 document.addEventListener("change", (ev)=>{
@@ -2416,6 +2517,13 @@ document.addEventListener("change", (ev)=>{
 });
 
 const ACTIONS = {};
+
+ACTIONS.histAbrir = (el)=>{
+  const f = findTopicById(el.dataset.tid); if(!f) return toast("Esse conteúdo não existe mais");
+  ui.cid = f.concurso.id; ui.sid = f.subject.id; ui.tid = f.topic.id; ui.tab = "topic";
+  ui.sel = null; ui.practice = null; ui.mix = null;
+  render();
+};
 
 ACTIONS.setTab = (el)=>{ go(el.dataset.tab); };
 
@@ -2836,6 +2944,7 @@ ACTIONS.revisar = (el)=>{
     t.revisoes = t.revisoes || [];
     t.revisoes.push({ id: uid(), date: vals.date || todayISO(), nivel: vals.nivel });
     t.revisoes.sort((a,b)=> a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    registrarHistorico("🔁", "Revisou (" + REV_NIVEIS[vals.nivel].nome.toLowerCase() + ")", t.id);
     saveDB(); render(); toast("Revisão registrada");
     return true;
   });
@@ -3193,7 +3302,7 @@ ACTIONS.toggleTopic = (el)=>{
   const s = c.subjects.find(x=>x.id === el.dataset.sid); if(!s) return;
   const t = s.topics.find(x=>x.id === el.dataset.tid); if(!t) return;
   t.done = !t.done;
-  if(t.done) t.lastDone = todayISO();
+  if(t.done){ t.lastDone = todayISO(); registrarHistorico("✅", "Concluiu o conteúdo", t.id); }
   saveDB(); render();
 };
 
@@ -3763,6 +3872,7 @@ ACTIONS.rotLog = (el)=>{
     if(total <= 0) return toast("Coloque um tempo maior que zero") || false;
     db.log.push({ id: uid(), cid: c.id, sid: slot.sid, tid: slot.tid || null, minutes: total, date: todayISO(), note: t ? t.name : "" });
     if(vals.feito && t) t.done = true;
+    registrarHistorico("⏱️", "Estudou " + fmtMin(total), t ? t.id : slot.tid, slot.sid);
     saveDB(); render(); toast("Estudo registrado");
     return true;
   });
@@ -3924,6 +4034,7 @@ function openHoursModal(c, opts){
       id: uid(), cid: c.id, sid, tid,
       minutes: mins, date: vals.date || todayISO(), note: (vals.note||"").trim()
     });
+    registrarHistorico("⏱️", "Estudou " + fmtMin(mins), tid, sid);
     saveDB(); render();
     toast("+" + fmtMin(mins) + " registradas");
     return true;
@@ -4572,19 +4683,495 @@ ACTIONS.delQuestion = (el)=>{
   saveDB(); render(); toast("Questão apagada");
 };
 
+/* ==================================================================
+   PLACAR DAS QUESTÕES · BLOQUEIO DE SAÍDA · TREINO MISTO
+   ================================================================== */
+function qStats(q){
+  const h = Number(q.hits) || 0, m = Number(q.misses) || 0, n = h + m;
+  return { h, m, n, taxa: n ? m / n : 0, dificil: m > 0 && (m / n >= 0.5 || q.last === "erro") };
+}
+function registrarResposta(q, ok){
+  q.hits = (Number(q.hits) || 0) + (ok ? 1 : 0);
+  q.misses = (Number(q.misses) || 0) + (ok ? 0 : 1);
+  q.last = ok ? "ok" : "erro";
+  q.lastDate = todayISO();
+}
+function questoesDificeis(t){
+  return (t.questions || []).filter(q=>qStats(q).dificil).sort((a,b)=>{
+    const x = qStats(a), y = qStats(b);
+    return (y.taxa - x.taxa) || (y.m - x.m);
+  });
+}
+function temHistoricoQ(t){ return (t.questions || []).some(q=>qStats(q).n > 0); }
+function statsChip(q){
+  const x = qStats(q);
+  if(!x.n) return '<span class="tiny muted">sem histórico ainda</span>';
+  return `<span class="tiny" style="color:var(--green)">✔ ${x.h}</span> <span class="tiny" style="color:#ef4444">✖ ${x.m}</span> ` +
+    (x.dificil ? '<span class="tiny" style="color:#f97316">· 🎯 dificuldade</span>' : '<span class="tiny" style="color:var(--green)">· 👍 indo bem</span>');
+}
+function embaralhar(arr){
+  const a = arr.slice();
+  for(let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+function resetRodada(p){
+  p.index = 0; p.hits = 0; p.misses = 0; p.answered = null;
+  p.revealed = false; p.flipped = false; p.summary = false;
+  p.setup = false; p.escolher = false;
+}
+
+/* --- bloqueio: enquanto resolve questões, qualquer outro botão pergunta antes --- */
+const ACOES_LIVRES = new Set(["answerQuestion","nextQuestion","finishPractice","mixFinish","mixEnd","toggleTheme","speak","toggleNote"]);
+function praticaAtiva(){
+  const p = ui.practice;
+  return !!(p && (p.type === "quiz" || p.type === "mix") && !p.setup && !p.summary);
+}
+function sairDaPratica(){
+  const p = ui.practice; if(!p) return;
+  if(p.type === "quiz"){
+    const f = findTopicById(p.tid);
+    if(f){
+      salvarProgresso(f.topic, p);
+      ui.cid = f.concurso.id; ui.sid = f.subject.id; ui.tid = f.topic.id; ui.tab = "topic";
+    }
+  }else{
+    ui.tab = "practice";
+  }
+  ui.practice = null;
+  render();
+}
+function pedirSairPratica(depois){
+  showModal("Deseja mesmo sair?",
+    `<p class="small muted">Você está resolvendo questões. O que já respondeu fica salvo no seu histórico.</p>`,
+    "Sim, sair",
+    ()=>{ setTimeout(()=>{ sairDaPratica(); depois(); }, 0); return true; });
+}
+window.addEventListener("beforeunload", (e)=>{
+  if(praticaAtiva()){ e.preventDefault(); e.returnValue = ""; }
+});
+
+/* --- anotação por questão --- */
+function qNoteHtml(t, q, respondida, p){
+  const nota = String(q.note || "");
+  if(!respondida){
+    if(!nota) return "";
+    return p.showNote
+      ? `<div class="card" style="margin-top:12px"><div class="card-title"><h3>📝 Sua anotação</h3></div>
+           <div class="small" style="white-space:pre-wrap">${esc(nota)}</div>
+           <button class="btn xs ghost" style="margin-top:8px" data-act="toggleNote">Ocultar</button></div>`
+      : `<button class="btn xs ghost" style="margin-top:12px" data-act="toggleNote">📝 Ver minha anotação</button>`;
+  }
+  return `<div class="card" style="margin-top:12px">
+    <div class="card-title"><h3>📝 Anotação desta questão</h3></div>
+    <p class="hint" style="margin-bottom:8px">⚠️ Cuidado para não dar Spoiler da resposta correta.</p>
+    <textarea id="qNote" class="input" maxlength="1000" data-act-input="saveQNote" data-act-change="saveQNote" data-tid="${t.id}" data-qid="${q.id}" style="min-height:80px;resize:vertical" placeholder="Anote o que você errou ou o que precisa lembrar…">${esc(nota)}</textarea>
+  </div>`;
+}
+let qNoteTimer = null;
+ACTIONS.saveQNote = (el, ev)=>{
+  const f = findTopicById(el.dataset.tid); if(!f) return;
+  const q = f.topic.questions.find(x=>x.id === el.dataset.qid); if(!q) return;
+  q.note = String(el.value || "").slice(0, 1000);
+  clearTimeout(qNoteTimer);
+  if(ev && ev.type === "change") saveDB();
+  else qNoteTimer = setTimeout(()=>saveDB(), 500);
+};
+ACTIONS.toggleNote = ()=>{ const p = ui.practice; if(!p) return; p.showNote = !p.showNote; render(); };
+
+/* --- escolher quais questões praticar --- */
+ACTIONS.startDif = ()=>{
+  const p = ui.practice; if(!p) return;
+  const f = findTopicById(p.tid); if(!f) return;
+  const dif = questoesDificeis(f.topic);
+  if(!dif.length) return toast("Ainda não há questões com dificuldade");
+  p.itemsId = dif.map(q=>q.id);
+  resetRodada(p); render();
+};
+ACTIONS.escolherQ = ()=>{ const p = ui.practice; if(!p) return; p.escolher = true; p.selIds = p.selIds || []; render(); };
+ACTIONS.voltarSetupQ = ()=>{ const p = ui.practice; if(!p) return; p.escolher = false; render(); };
+ACTIONS.togSelQ = (el)=>{
+  const p = ui.practice; if(!p) return;
+  const set = new Set(p.selIds || []);
+  if(set.has(el.dataset.id)) set.delete(el.dataset.id); else set.add(el.dataset.id);
+  p.selIds = [...set]; render();
+};
+ACTIONS.selTodasQ = ()=>{
+  const p = ui.practice; if(!p) return;
+  const f = findTopicById(p.tid); if(!f) return;
+  const todas = f.topic.questions.map(q=>q.id);
+  p.selIds = (p.selIds || []).length >= todas.length ? [] : todas; render();
+};
+ACTIONS.selDifQ = ()=>{
+  const p = ui.practice; if(!p) return;
+  const f = findTopicById(p.tid); if(!f) return;
+  p.selIds = questoesDificeis(f.topic).map(q=>q.id); render();
+};
+ACTIONS.startSel = ()=>{
+  const p = ui.practice; if(!p) return;
+  const f = findTopicById(p.tid); if(!f) return;
+  const set = new Set(p.selIds || []);
+  const ids = f.topic.questions.filter(q=>set.has(q.id)).map(q=>q.id);
+  if(!ids.length) return toast("Marque ao menos uma questão");
+  p.itemsId = ids;
+  resetRodada(p); render();
+};
+function renderEscolherQ(t, p){
+  const sel = new Set(p.selIds || []);
+  const temDif = temHistoricoQ(t) && questoesDificeis(t).length > 0;
+  const rows = t.questions.map((q,i)=>`
+    <div class="item" data-act="togSelQ" data-id="${q.id}" style="align-items:flex-start">
+      <span style="font-size:18px">${sel.has(q.id) ? "☑️" : "⬜"}</span>
+      <span class="txt"><b>${i+1}. ${esc(q.text)}</b><span>${statsChip(q)}</span></span>
+    </div>`).join("");
+  return `
+    <div class="page-head">
+      <button class="back" data-act="voltarSetupQ">‹</button>
+      <h2>Escolher questões</h2>
+    </div>
+    <p class="muted small" style="margin-bottom:10px">${esc(t.name)} · toque para marcar as que quer praticar.</p>
+    <div class="row wrap" style="gap:8px;margin-bottom:10px">
+      <button class="btn xs ghost" data-act="selTodasQ">Marcar todas / limpar</button>
+      ${temDif ? '<button class="btn xs ghost" data-act="selDifQ">🎯 Só as com dificuldade</button>' : ""}
+    </div>
+    <div class="list">${rows}</div>
+    <button class="btn primary block" style="margin-top:12px" data-act="startSel">▶️ Praticar${sel.size ? " (" + sel.size + ")" : ""}</button>`;
+}
+
+/* --- responder (treino normal e misto) --- */
 ACTIONS.answerQuestion = (el)=>{
   const p = ui.practice; if(!p) return;
   if(p.answered !== null && p.answered !== undefined) return;
-  const t = findTopicById(p.tid)?.topic; if(!t) return;
-  const q = t.questions[Math.min(p.index, t.questions.length-1)];
+  if(p.expired) return;
+  let q = null, item = null;
+  if(p.type === "mix"){
+    item = p.items[p.index]; if(!item) return;
+    const f = findTopicById(item.tid); if(!f) return;
+    q = f.topic.questions.find(x=>x.id === item.qid);
+  }else{
+    const t = findTopicById(p.tid)?.topic; if(!t) return;
+    const lista = itensDaPratica(t, p);
+    q = lista[Math.min(p.index, lista.length - 1)];
+  }
   if(!q) return;
   p.answered = Number(el.dataset.i);
-  if(Number(p.answered) === Number(q.correct)) p.hits++; else p.misses++;
+  const ok = p.answered === Number(q.correct);
+  if(ok) p.hits++; else p.misses++;
+  registrarResposta(q, ok);
+  if(item){
+    p.porTopico = p.porTopico || {};
+    const r = p.porTopico[item.tid] = p.porTopico[item.tid] || { h:0, m:0 };
+    if(ok) r.h++; else r.m++;
+  }
+  saveDB(); render();
+};
+
+/* --- treino misto: assistente --- */
+function topicosComQuestoes(s){ return s.topics.filter(t=>(t.questions || []).length); }
+ACTIONS.mixStart = ()=>{
+  const c = concursoAtual(); if(!c) return;
+  if(!c.subjects.some(s=>topicosComQuestoes(s).length)) return toast("Crie ou importe questões primeiro");
+  ui.mix = { step:1, subs:{}, tops:{}, qty:{}, dif:{}, timer:false, min:30 };
+  ui.psub = null; ui.practice = null; ui.tab = "practice"; render();
+};
+ACTIONS.mixBack = ()=>{
+  const m = ui.mix; if(!m) return;
+  if(m.step > 1) m.step--; else ui.mix = null;
+  render();
+};
+ACTIONS.mixTogSub = (el)=>{ const m = ui.mix; if(!m) return; m.subs[el.dataset.sid] = !m.subs[el.dataset.sid]; render(); };
+ACTIONS.mixAllSubs = ()=>{
+  const m = ui.mix, c = concursoAtual(); if(!m || !c) return;
+  const ss = c.subjects.filter(s=>topicosComQuestoes(s).length);
+  const todas = ss.every(s=>m.subs[s.id]);
+  ss.forEach(s=>{ m.subs[s.id] = !todas; });
+  render();
+};
+ACTIONS.mixTogTop = (el)=>{ const m = ui.mix; if(!m) return; m.tops[el.dataset.tid] = !m.tops[el.dataset.tid]; render(); };
+ACTIONS.mixTogAll = (el)=>{
+  const m = ui.mix, c = concursoAtual(); if(!m || !c) return;
+  const sub = c.subjects.find(x=>x.id === el.dataset.sid); if(!sub) return;
+  const ts = topicosComQuestoes(sub);
+  const todos = ts.every(t=>m.tops[t.id]);
+  ts.forEach(t=>{ m.tops[t.id] = !todos; });
+  render();
+};
+ACTIONS.mixTogDif = (el)=>{ const m = ui.mix; if(!m) return; m.dif[el.dataset.tid] = !m.dif[el.dataset.tid]; render(); };
+ACTIONS.mixTogTimer = ()=>{ const m = ui.mix; if(!m) return; m.timer = !m.timer; render(); };
+ACTIONS.mixQty = (el)=>{
+  const m = ui.mix; if(!m) return;
+  m.qty[el.dataset.tid] = Math.max(1, Math.round(Number(el.value) || 1));
+  render();
+};
+ACTIONS.mixMin = (el)=>{ const m = ui.mix; if(!m) return; m.min = Math.max(1, Math.min(600, Math.round(Number(el.value) || 30))); };
+ACTIONS.mixNext = ()=>{
+  const m = ui.mix, c = concursoAtual(); if(!m || !c) return;
+  if(m.step === 1){
+    const sel = c.subjects.filter(s=>m.subs[s.id] && topicosComQuestoes(s).length);
+    if(!sel.length) return toast("Marque ao menos uma matéria");
+    sel.forEach(s=>{
+      const ts = topicosComQuestoes(s);
+      if(!ts.some(t=>m.tops[t.id])) ts.forEach(t=>{ m.tops[t.id] = true; });
+    });
+    c.subjects.forEach(s=>{ if(!m.subs[s.id]) topicosComQuestoes(s).forEach(t=>{ delete m.tops[t.id]; }); });
+    m.step = 2;
+  }else if(m.step === 2){
+    const tem = [];
+    c.subjects.forEach(s=>{ if(m.subs[s.id]) topicosComQuestoes(s).forEach(t=>{ if(m.tops[t.id]) tem.push(t); }); });
+    if(!tem.length) return toast("Marque ao menos um conteúdo");
+    tem.forEach(t=>{ const n = t.questions.length; m.qty[t.id] = Math.min(Number(m.qty[t.id]) || Math.min(5, n), n); });
+    m.step = 3;
+  }
+  window.scrollTo(0, 0);
+  render();
+};
+function renderMixWizard(c){
+  const m = ui.mix;
+  const marca = on => on ? "☑️" : "⬜";
+  const topo = (titulo, sub)=>`
+    <div class="page-head"><button class="back" data-act="mixBack">‹</button><h2>${titulo}</h2></div>
+    <p class="muted small" style="margin-bottom:12px">${sub}</p>`;
+  const subs = c.subjects.filter(s=>topicosComQuestoes(s).length);
+  if(!subs.length) return topo("Praticar misto", "") + `<div class="empty"><b>Nenhuma questão ainda</b>Crie ou importe questões nos conteúdos para praticar de forma mista.</div>`;
+
+  if(m.step === 1){
+    const rows = subs.map(s=>{
+      const ts = topicosComQuestoes(s);
+      const nq = ts.reduce((a,t)=>a + t.questions.length, 0);
+      return `<div class="item" data-act="mixTogSub" data-sid="${s.id}">
+        <span style="font-size:18px">${marca(!!m.subs[s.id])}</span>
+        <span class="dot" style="background:${s.color}"></span>
+        <span class="txt"><b>${esc(s.name)}</b><span>${ts.length} ${ts.length === 1 ? "conteúdo" : "conteúdos"} · ${nq} ${nq === 1 ? "questão" : "questões"}</span></span>
+      </div>`;
+    }).join("");
+    return topo("Praticar misto", "Passo 1 de 3 · Selecione as matérias.") +
+      `<div class="row" style="margin-bottom:10px"><button class="btn xs ghost" data-act="mixAllSubs">Marcar todas / limpar</button></div>
+       <div class="list">${rows}</div>
+       <button class="btn primary block" style="margin-top:12px" data-act="mixNext">Continuar ›</button>`;
+  }
+
+  if(m.step === 2){
+    const blocos = subs.filter(s=>m.subs[s.id]).map(s=>{
+      const ts = topicosComQuestoes(s);
+      const rows = ts.map(t=>`<div class="item" data-act="mixTogTop" data-tid="${t.id}">
+          <span style="font-size:18px">${marca(!!m.tops[t.id])}</span>
+          <span class="txt"><b>${esc(t.name)}</b><span>${t.questions.length} ${t.questions.length === 1 ? "questão" : "questões"}</span></span>
+        </div>`).join("");
+      return `<div class="row" style="margin:14px 0 8px"><span class="dot" style="background:${s.color}"></span><b style="font-size:14px">${esc(s.name)}</b><span class="sp grow"></span>
+          <button class="btn xs ghost" data-act="mixTogAll" data-sid="${s.id}">Todos / nenhum</button></div>
+        <div class="list">${rows}</div>`;
+    }).join("");
+    return topo("Praticar misto", "Passo 2 de 3 · Selecione os conteúdos (só aparecem os que têm questões).") + blocos +
+      `<button class="btn primary block" style="margin-top:14px" data-act="mixNext">Continuar ›</button>`;
+  }
+
+  /* passo 3: quantidade, dificuldade e tempo */
+  let total = 0;
+  const cards = [];
+  subs.filter(s=>m.subs[s.id]).forEach(s=>topicosComQuestoes(s).forEach(t=>{
+    if(!m.tops[t.id]) return;
+    const n = t.questions.length;
+    const difN = temHistoricoQ(t) ? questoesDificeis(t).length : 0;
+    if(!difN) m.dif[t.id] = false;
+    const pool = m.dif[t.id] ? difN : n;
+    const q = Math.max(1, Math.min(Number(m.qty[t.id]) || Math.min(5, n), pool));
+    m.qty[t.id] = q; total += q;
+    cards.push(`<div class="card" style="margin-bottom:10px">
+      <b style="font-size:14px">${esc(t.name)}</b>
+      <div class="tiny muted">${esc(s.name)} · ${n} ${n === 1 ? "questão" : "questões"}</div>
+      <div class="row" style="gap:8px;margin-top:10px;align-items:center">
+        <label class="tiny muted" for="mq_${t.id}">Quantidade</label>
+        <input id="mq_${t.id}" class="input" style="max-width:90px" type="number" min="1" max="${pool}" inputmode="numeric" value="${q}" data-act-change="mixQty" data-tid="${t.id}">
+        <span class="tiny muted">de ${pool}</span>
+      </div>
+      ${difN ? `<div class="item" data-act="mixTogDif" data-tid="${t.id}" style="margin-top:10px">
+          <span style="font-size:18px">${marca(!!m.dif[t.id])}</span>
+          <span class="txt"><b>Só as que tenho dificuldade</b><span>${difN} ${difN === 1 ? "disponível" : "disponíveis"} neste conteúdo</span></span>
+        </div>` : ""}
+    </div>`);
+  }));
+  return topo("Praticar misto", "Passo 3 de 3 · Quantidade por conteúdo e tempo.") + cards.join("") + `
+    <div class="card" style="margin-bottom:10px">
+      <div class="item" data-act="mixTogTimer">
+        <span style="font-size:18px">${marca(m.timer)}</span>
+        <span class="txt"><b>⏱️ Quero cronometrar</b><span>Quando o tempo acabar, as questões são bloqueadas.</span></span>
+      </div>
+      ${m.timer ? `<div class="row" style="gap:8px;margin-top:10px;align-items:center">
+          <label class="tiny muted" for="mixMin">Tempo em minutos</label>
+          <input id="mixMin" class="input" style="max-width:90px" type="number" min="1" max="600" inputmode="numeric" value="${m.min}" data-act-change="mixMin">
+        </div>` : ""}
+    </div>
+    <button class="btn primary block" data-act="mixGo">▶️ Iniciar (${total} ${total === 1 ? "questão" : "questões"})</button>`;
+}
+ACTIONS.mixGo = ()=>{
+  const m = ui.mix, c = concursoAtual(); if(!m || !c) return;
+  if(m.timer){
+    const inp = document.getElementById("mixMin");
+    if(inp) m.min = Math.max(1, Math.min(600, Math.round(Number(inp.value) || 30)));
+  }
+  const itens = [];
+  c.subjects.forEach(s=>{
+    if(!m.subs[s.id]) return;
+    topicosComQuestoes(s).forEach(t=>{
+      if(!m.tops[t.id]) return;
+      const inp = document.getElementById("mq_" + t.id);
+      const pool = m.dif[t.id] ? questoesDificeis(t) : t.questions.slice();
+      if(!pool.length) return;
+      const q = Math.max(1, Math.min(Math.round(Number(inp ? inp.value : m.qty[t.id]) || 5), pool.length));
+      const escolhidas = m.dif[t.id] ? pool.slice(0, q) : embaralhar(pool).slice(0, q);
+      escolhidas.forEach(x=>itens.push({ tid:t.id, qid:x.id }));
+    });
+  });
+  if(!itens.length) return toast("Nenhuma questão para praticar");
+  const agora = Date.now();
+  ui.practice = {
+    type:"mix", items: embaralhar(itens), index:0, hits:0, misses:0, answered:null,
+    summary:false, setup:false, porTopico:{}, inicio:agora,
+    endAt: m.timer ? agora + m.min * 60000 : 0, timerMin: m.timer ? m.min : 0, expired:false
+  };
+  ui.mix = null; ui.tab = "practice"; ui.psub = null;
+  window.scrollTo(0, 0);
   render();
 };
 
+/* --- treino misto: execução --- */
+let mixTimerId = null;
+function fmtTempo(ms){
+  const sg = Math.max(0, Math.ceil(ms / 1000));
+  return String(Math.floor(sg / 60)).padStart(2, "0") + ":" + String(sg % 60).padStart(2, "0");
+}
+function syncMixTimer(){
+  const p = ui.practice;
+  const ativo = !!(p && p.type === "mix" && p.endAt && !p.summary && !p.expired);
+  if(!ativo){ if(mixTimerId){ clearInterval(mixTimerId); mixTimerId = null; } return; }
+  if(mixTimerId) return;
+  mixTimerId = setInterval(()=>{
+    const q = ui.practice;
+    if(!q || q.type !== "mix" || !q.endAt || q.summary || q.expired){ clearInterval(mixTimerId); mixTimerId = null; return; }
+    const falta = q.endAt - Date.now();
+    if(falta <= 0){ q.expired = true; clearInterval(mixTimerId); mixTimerId = null; render(); return; }
+    const el = document.getElementById("mixTimer");
+    if(el){ el.textContent = "⏱️ " + fmtTempo(falta); el.style.color = falta < 60000 ? "#ef4444" : ""; }
+  }, 1000);
+}
+function mixConcluir(){
+  const p = ui.practice; if(!p) return;
+  p.summary = true; p.fim = Date.now();
+  Object.keys(p.porTopico || {}).forEach(tid=>{ const f = findTopicById(tid); if(f) f.topic.lastDone = todayISO(); });
+  const tot = p.hits + p.misses;
+  if(tot) registrarHistorico("🔀", "Treino misto: " + p.hits + "/" + tot + " (" + Math.round(p.hits * 100 / tot) + "%)", "", "");
+  saveDB(); render();
+}
+ACTIONS.mixEnd = ()=>{ mixConcluir(); };
+ACTIONS.mixFinish = ()=>{
+  const p = ui.practice; if(!p || p.type !== "mix") return;
+  const feitas = p.hits + p.misses;
+  if(!feitas){
+    ui.practice = null; ui.mix = null; ui.tab = "practice"; return render();
+  }
+  showModal("Finalizar treino misto",
+    `<p class="small" style="font-weight:600">Você vai sair mesmo?</p>
+     <p class="small muted" style="margin-top:6px">Respondidas: ${feitas} de ${p.items.length} · Acertos: ${p.hits} · Erros: ${p.misses}. Seu histórico fica salvo.</p>`,
+    "Finalizar", ()=>{ setTimeout(mixConcluir, 0); return true; });
+};
+ACTIONS.mixNovo = ()=>{ ui.practice = null; ACTIONS.mixStart(); };
+ACTIONS.mixSair = ()=>{ ui.practice = null; ui.mix = null; ui.tab = "practice"; render(); };
+
+function renderMixRunner(c){
+  const p = ui.practice;
+  if(p.summary) return renderMixResumo(c, p);
+  const item = p.items[p.index];
+  const f = item && findTopicById(item.tid);
+  const q = f && f.topic.questions.find(x=>x.id === item.qid);
+  if(!q){
+    if(p.index + 1 >= p.items.length){ p.summary = true; return renderMixResumo(c, p); }
+    p.index++; return renderMixRunner(c);
+  }
+  const falta = p.endAt ? p.endAt - Date.now() : 0;
+  const cab = `
+    <div class="page-head">
+      <button class="back" data-act="mixFinish">‹</button>
+      <h2>Misto</h2>
+      <span class="sp grow"></span>
+      ${p.endAt ? `<span class="badge" id="mixTimer" ${falta < 60000 ? 'style="color:#ef4444"' : ""}>⏱️ ${fmtTempo(falta)}</span>` : ""}
+      <span class="badge">${p.index + 1}/${p.items.length}</span>
+      <button class="btn xs ghost" data-act="mixFinish">Finalizar</button>
+    </div>`;
+  if(p.expired){
+    return cab + `
+      <div class="practice-stage" style="text-align:center">
+        <div style="font-size:44px">⏰</div>
+        <div class="qtext" style="margin-top:6px">Tempo esgotado!</div>
+        <p class="small muted" style="margin-top:6px">Você respondeu ${p.hits + p.misses} de ${p.items.length} questões.</p>
+        <button class="btn primary block" style="margin-top:14px" data-act="mixEnd">Finalizar</button>
+      </div>`;
+  }
+  const respondida = (p.answered !== null && p.answered !== undefined);
+  const opcoes = q.options.map((o,oi)=>{
+    let cls = "";
+    if(respondida){
+      if(oi === Number(q.correct)) cls = " ok";
+      else if(oi === Number(p.answered)) cls = " bad";
+    }
+    return `<button class="opt${cls}" data-act="answerQuestion" data-i="${oi}" ${respondida ? 'aria-disabled="true"' : ""}>
+      <span class="ltr">${LETRAS[oi] || oi + 1}</span><span class="otxt">${esc(o)}</span>
+    </button>`;
+  }).join("");
+  const acertou = respondida && Number(p.answered) === Number(q.correct);
+  return cab + `
+    <div class="practice-stage">
+      <div class="eyebrow">${esc(f.subject.name)} · ${esc(f.topic.name)}</div>
+      <div class="qmeta"><span>✔ ${p.hits}</span><span>✖ ${p.misses}</span><span style="margin-left:auto">${statsChip(q)}</span></div>
+      <div class="qtext">${esc(q.text)}</div>
+      <div class="tiny muted">Escolha a alternativa correta</div>
+      ${opcoes}
+      ${respondida ? `<div class="qcomment">
+          <b style="color:${acertou ? "var(--x8ff0b3)" : "var(--xffb0b0)"}">${acertou ? "✔ Acertou!" : "✖ Errou. A correta é " + (LETRAS[q.correct] || "") + ": " + esc(q.options[q.correct] || "")}</b>
+          ${q.comment ? `<div style="margin-top:6px">${esc(q.comment)}</div>` : ""}
+        </div>` : ""}
+    </div>
+    ${qNoteHtml(f.topic, q, respondida, p)}
+    <div class="row" style="margin-top:12px">
+      ${respondida
+        ? `<button class="btn primary grow" data-act="nextQuestion">${p.index + 1 >= p.items.length ? "Ver resultado" : "Próxima questão ›"}</button>`
+        : `<span class="tiny muted" style="margin:auto">Toque em uma alternativa</span>`}
+    </div>`;
+}
+function renderMixResumo(c, p){
+  const total = p.hits + p.misses;
+  const pct = total ? Math.round(p.hits * 100 / total) : 0;
+  const cons = conselhoNota(pct);
+  const gasto = Math.max(0, (p.fim || Date.now()) - p.inicio);
+  const linhas = Object.keys(p.porTopico || {}).map(tid=>{
+    const f = findTopicById(tid); if(!f) return "";
+    const r = p.porTopico[tid];
+    return `<div class="item"><span class="txt"><b>${esc(f.topic.name)}</b><span>${esc(f.subject.name)}</span></span>
+      <span class="right"><span class="tiny" style="color:var(--green)">✔ ${r.h}</span> <span class="tiny" style="color:#ef4444">✖ ${r.m}</span></span></div>`;
+  }).join("");
+  return `
+    <div class="page-head">
+      <button class="back" data-act="mixSair">‹</button>
+      <h2>Resultado do misto</h2>
+    </div>
+    <div class="practice-stage" style="text-align:center">
+      <div class="eyebrow">${p.expired ? "⏰ Tempo esgotado" : "Treino misto"}</div>
+      <div style="font-size:44px;font-weight:800;letter-spacing:-1px;margin:6px 0">${p.hits}<span style="color:var(--muted);font-size:22px">/${total}</span></div>
+      <div class="small muted">${pct}% de acerto · ${fmtTempo(gasto)} de treino${total < p.items.length ? " · " + (p.items.length - total) + " sem responder" : ""}</div>
+    </div>
+    <div class="resumo ${cons.cor}"><b>${cons.titulo}</b><span>${cons.txt}</span></div>
+    ${linhas ? `<div class="list" style="margin-top:12px">${linhas}</div>` : ""}
+    <div class="row" style="margin-top:12px">
+      <button class="btn primary grow" data-act="mixNovo">🔀 Novo misto</button>
+      <button class="btn grow" data-act="mixSair">Sair</button>
+    </div>`;
+}
+
 ACTIONS.nextQuestion = ()=>{
   const p = ui.practice; if(!p) return;
+  p.showNote = false;
+  if(p.type === "mix"){
+    if(p.index + 1 >= p.items.length) return mixConcluir();
+    p.index++; p.answered = null; return render();
+  }
   const t = findTopicById(p.tid)?.topic;
   const total = t ? itensDaPratica(t, p).length : 1;
   if(p.index + 1 >= total){
@@ -5141,6 +5728,8 @@ function viewDados(){
       <div class="kv"><span>Horas registradas</span><b>${fmtMin(mins)}</b></div>
     </div>
 
+    ${historicoCardHtml()}
+
     ${cloudCardHtml()}
 
     <div class="card">
@@ -5158,7 +5747,7 @@ function viewDados(){
       <button class="btn danger block" data-act="resetAll">Apagar todos os dados</button>
     </div>
 
-    <p class="tiny muted" style="text-align:center;margin-top:16px">HelpEstudo v${APP_VERSION} · dados salvos só neste aparelho</p>
+    <p class="muted" style="text-align:center;margin-top:16px;font-size:14px"><b style="font-size:16px">HelpEstudo v${APP_VERSION}</b><br><span class="small">dados salvos só neste aparelho</span></p>
   `;
 }
 
