@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <title>HelpEstudo</title>
-<script>try{if(localStorage.getItem('helpestudo_theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<script>try{if(localStorage.getItem('helpestudo_theme')==='light')document.documentElement.setAttribute('data-theme','light');var sk=localStorage.getItem('helpestudo_skin');if(sk&&sk!=='padrao')document.documentElement.setAttribute('data-skin',sk);}catch(e){}</script>
 <style>
 /* ============================================================
    HELPESTUDO - tema noturno, layout mobile-first
@@ -80,13 +80,14 @@
   --top-b:rgba(7,11,18,.72);
   --nav-a:rgba(7,11,18,.99);
   --nav-b:rgba(7,11,18,.86);
+  --font:Arial,Helvetica,sans-serif;
   color-scheme:dark;
 }
 
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0}
 body{
-  font-family:Arial,Helvetica,sans-serif;
+  font-family:var(--font);
   background:
     radial-gradient(900px 500px at 100% -10%, var(--glow-1) 0%, transparent 60%),
     radial-gradient(700px 400px at -10% 0%, var(--glow-2) 0%, transparent 55%),
@@ -96,8 +97,8 @@ body{
   line-height:1.45;
   -webkit-font-smoothing:antialiased;
 }
-button,input,select,textarea{font-family:Arial,Helvetica,sans-serif;font-size:16px;color:inherit}
-*{font-family:Arial,Helvetica,sans-serif}
+button,input,select,textarea{font-family:var(--font);font-size:16px;color:inherit}
+*{font-family:var(--font)}
 button{cursor:pointer;border:0;background:none}
 h1,h2,h3,h4,p{margin:0}
 .hidden{display:none !important}
@@ -661,6 +662,77 @@ html[data-theme="light"]{
 .mv{width:30px;height:24px;border-radius:8px;border:1px solid var(--line-2);background:var(--card-2);color:var(--txt);font-size:14px;line-height:1;display:grid;place-items:center;padding:0}
 .mv.ph{visibility:hidden;pointer-events:none}
 .mv:active{transform:scale(.94)}
+
+/* ==================================================================
+   TEMAS (cor + fonte). O padrão é o azul atual; dia/noite vale em todos.
+   ================================================================== */
+html[data-skin="floresta"]{--font:Georgia,'Times New Roman',serif}
+html[data-skin="floresta"]:not([data-theme="light"]){
+  --bg:#06100c;--bg-2:#0a1711;--card:#0f1c15;--card-2:#14251c;--line:#1b3025;--line-2:#28463a;
+  --txt:#e8f5ee;--muted:#8fb3a0;--accent:#34d399;--accent-2:#a3e635;
+  --glow-1:#12301f;--glow-2:#0e2217;--top-a:rgba(6,16,12,.96);--top-b:rgba(6,16,12,.72);--nav-a:rgba(6,16,12,.99);--nav-b:rgba(6,16,12,.86);
+  --x0d1521:#0b1812;--x0a111b:#08130e;--x0b1320:#0a1610;--x101a29:#0e1b14;--x0b1119:#09140f;--x0f1927:#0d1a13;--x0c131f:#0a1710;--x131f32:#12231a;--x1b2739:#18291f;
+}
+html[data-skin="floresta"][data-theme="light"]{
+  --bg:#f1f8f4;--bg-2:#e5f1ea;--card:#ffffff;--card-2:#f4faf6;--line:#d6e8dd;--line-2:#bcd6c8;
+  --txt:#14301f;--muted:#56755f;--accent:#15a06a;--accent-2:#6aa800;
+  --glow-1:#dcf0e4;--glow-2:#e6f3ec;--top-a:rgba(241,248,244,.96);--top-b:rgba(241,248,244,.8);
+}
+
+html[data-skin="sunset"]{--font:'Trebuchet MS','Gill Sans','Segoe UI',sans-serif}
+html[data-skin="sunset"]:not([data-theme="light"]){
+  --bg:#130a0c;--bg-2:#1a0e11;--card:#1f1215;--card-2:#291819;--line:#3a2124;--line-2:#53302f;
+  --txt:#fdeee6;--muted:#c7a597;--accent:#fb923c;--accent-2:#f472b6;
+  --glow-1:#3a1a14;--glow-2:#2a1418;--top-a:rgba(19,10,12,.96);--top-b:rgba(19,10,12,.72);--nav-a:rgba(19,10,12,.99);--nav-b:rgba(19,10,12,.86);
+  --x0d1521:#1a0e10;--x0a111b:#150b0d;--x0b1320:#180d0f;--x101a29:#1d1114;--x0b1119:#160c0e;--x0f1927:#1b1012;--x0c131f:#170d0f;--x131f32:#231519;--x1b2739:#2a1a1d;
+}
+html[data-skin="sunset"][data-theme="light"]{
+  --bg:#fdf6f1;--bg-2:#f8ebe3;--card:#ffffff;--card-2:#fdf4ee;--line:#f0dccf;--line-2:#e3c6b3;
+  --txt:#3a1d12;--muted:#8a5f4c;--accent:#e8590c;--accent-2:#d6336c;
+  --glow-1:#fde6d6;--glow-2:#fdeee3;--top-a:rgba(253,246,241,.96);--top-b:rgba(253,246,241,.8);
+}
+
+html[data-skin="oceano"]{--font:Verdana,Tahoma,'DejaVu Sans',sans-serif}
+html[data-skin="oceano"]:not([data-theme="light"]){
+  --bg:#04121a;--bg-2:#071a25;--card:#0b2230;--card-2:#102c3d;--line:#16384b;--line-2:#21506a;
+  --txt:#e6f6fb;--muted:#8fb9c9;--accent:#22d3ee;--accent-2:#5eead4;
+  --glow-1:#0b3a52;--glow-2:#0a2c40;--top-a:rgba(4,18,26,.96);--top-b:rgba(4,18,26,.72);--nav-a:rgba(4,18,26,.99);--nav-b:rgba(4,18,26,.86);
+  --x0d1521:#08202d;--x0a111b:#061a25;--x0b1320:#071d29;--x101a29:#0a2230;--x0b1119:#071b26;--x0f1927:#09212e;--x0c131f:#08202c;--x131f32:#0d2938;--x1b2739:#123244;
+}
+html[data-skin="oceano"][data-theme="light"]{
+  --bg:#eff8fb;--bg-2:#e1f0f5;--card:#ffffff;--card-2:#f2fafc;--line:#d1e8ef;--line-2:#b3d6e2;
+  --txt:#0c2a38;--muted:#4f7585;--accent:#0891b2;--accent-2:#0d9488;
+  --glow-1:#d6eef5;--glow-2:#e2f3f8;--top-a:rgba(239,248,251,.96);--top-b:rgba(239,248,251,.8);
+}
+
+html[data-skin="violeta"]{--font:'Courier New','Lucida Console',ui-monospace,monospace}
+html[data-skin="violeta"] body{letter-spacing:-.3px}
+html[data-skin="violeta"]:not([data-theme="light"]){
+  --bg:#0d0817;--bg-2:#140d22;--card:#1a1230;--card-2:#221840;--line:#2f2352;--line-2:#43347a;
+  --txt:#f1ecff;--muted:#a99bd0;--accent:#a78bfa;--accent-2:#f0abfc;
+  --glow-1:#2a1a52;--glow-2:#1d1238;--top-a:rgba(13,8,23,.96);--top-b:rgba(13,8,23,.72);--nav-a:rgba(13,8,23,.99);--nav-b:rgba(13,8,23,.86);
+  --x0d1521:#150e26;--x0a111b:#110a20;--x0b1320:#130c23;--x101a29:#180f2b;--x0b1119:#120b21;--x0f1927:#170e28;--x0c131f:#140d25;--x131f32:#1e1536;--x1b2739:#251a40;
+}
+html[data-skin="violeta"][data-theme="light"]{
+  --bg:#f6f3fd;--bg-2:#ece6fa;--card:#ffffff;--card-2:#f8f5fe;--line:#e4dcf6;--line-2:#cfc2ee;
+  --txt:#241a45;--muted:#6b5f95;--accent:#7c3aed;--accent-2:#c026d3;
+  --glow-1:#e8defb;--glow-2:#efe8fc;--top-a:rgba(246,243,253,.96);--top-b:rgba(246,243,253,.8);
+}
+
+/* escolha de tema em Dados */
+.skin-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 12px}
+.skin-tile{border:1px solid var(--line-2);background:var(--card-2);border-radius:14px;padding:12px;text-align:left;display:flex;flex-direction:column;gap:6px;color:var(--txt);min-width:0}
+.skin-tile.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.skin-tile b{font-size:14px}
+.skin-tile .skin-font{font-size:12px;color:var(--muted)}
+.skin-dots{display:flex;gap:5px}
+.skin-dots i{width:16px;height:16px;border-radius:50%;border:1px solid rgba(255,255,255,.25);display:block}
+.btn.is-off{opacity:.55;pointer-events:none}
+/* Matérias: lápis e setas discretos; ficam nítidos ao passar o mouse (ou tocar) */
+#subjList .item .right .btn, #subjList .item .mv{opacity:.4;transition:opacity .15s ease}
+#subjList .item .right .btn:hover, #subjList .item .mv:hover,
+#subjList .item .right .btn:focus-visible, #subjList .item .mv:focus-visible,
+#subjList .item .right .btn:active, #subjList .item .mv:active{opacity:1}
 .lk{display:flex;align-items:center;gap:10px;padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--x0d1521)}
 .lk + .lk{margin-top:8px}
 .lk .lkmain{display:flex;align-items:center;gap:12px;flex:1;min-width:0;text-decoration:none;color:inherit}
@@ -805,7 +877,7 @@ html[data-theme="light"]{
 
 /* ---------- constantes ---------- */
 const STORAGE_KEY = "helpestudo_v1";
-const APP_VERSION = "2.3";
+const APP_VERSION = "2.5";
 const DIFFS = [
   { v: 0, label: "Muito difícil" },
   { v: 3, label: "Difícil" },
@@ -1219,6 +1291,8 @@ function go(tab, opts={}){
   if(opts.tid !== undefined) ui.tid = opts.tid;
   ui.practice = null;                        // tocar numa aba sempre sai do treino
   ui.mix = null;
+  ui.buscaMat = "";
+  ui.skinPrev = null;                        // prévia de tema não salva volta ao tema salvo
   ui.sel = null;
   if(tab !== "practice") ui.psub = null;
   ui.qlist = null;     // e volta para a lista de matérias
@@ -1251,6 +1325,7 @@ function render(){
   if(!concursoAtual() && db.concursos.length){
     ui.cid = db.activeId || db.concursos[0].id;
   }
+  if(!ui.skinPrev) aplicarSkin(skinSalva());
   renderTopbar();
   renderStrip();
   renderView();
@@ -1529,13 +1604,16 @@ function viewSubjects(c){
       <button class="btn primary block" style="margin-top:12px" data-act="newConcurso">+ Criar concurso</button></div>`;
   }
   const selOn = selAtivo("subjects");
+  const qBusca = norm(ui.buscaMat || "");
   const list = c.subjects.length
-    ? '<div class="list">' + c.subjects.map((s,si)=>{
+    ? '<div class="list" id="subjList">' + c.subjects.map((s,si)=>{
         const tot = s.topics.length, done = s.topics.filter(t=>t.done).length;
         const pct = tot ? Math.round(done/tot*100) : 0;
+        const oculta = qBusca && !norm(s.name).includes(qBusca) ? ' style="display:none"' : "";
+        const nomeAttr = ` data-nome="${esc(norm(s.name))}"${oculta}`;
         if(selOn){
           const on = ui.sel.ids.includes(s.id);
-          return `<div class="item selectable ${on?"picked":""}" data-act="selToggle" data-id="${s.id}">
+          return `<div class="item selectable ${on?"picked":""}" data-act="selToggle" data-id="${s.id}"${nomeAttr}>
             <button class="check ${on?"on":""}" tabindex="-1" aria-label="Selecionar">✓</button>
             <span class="dot" style="background:${s.color}"></span>
             <span class="txt"><b>${esc(s.name)}</b>
@@ -1543,7 +1621,7 @@ function viewSubjects(c){
             </span>
           </div>`;
         }
-        return `<div class="item" data-act="openSubject" data-sid="${s.id}">
+        return `<div class="item" data-act="openSubject" data-sid="${s.id}"${nomeAttr}>
           <span class="dot" style="background:${s.color}"></span>
           <span class="txt"><b>${esc(s.name)}</b>
             <span>${tot} conteúdo${tot===1?"":"s"} · ${done} concluído${done===1?"":"s"} · ${fmtMin(subjectMinutes(c,s.id))}</span>
@@ -1554,8 +1632,14 @@ function viewSubjects(c){
           </span>
           ${mvHtml("subjects", s.id, si, c.subjects.length)}
         </div>`;
-      }).join("") + "</div>"
+      }).join("") + "</div>" +
+      `<div class="empty" id="buscaVazia" style="display:none"><b>Nenhuma matéria encontrada</b>Tente outro nome.</div>`
     : '<div class="empty"><b>Nenhuma matéria ainda</b>Toque em "+ Matéria" e escolha uma sugestão.</div>';
+  const busca = c.subjects.length ? `
+    <div class="row" style="gap:8px;margin-bottom:12px">
+      <input id="buscaMat" class="input" style="flex:1" type="search" inputmode="search" autocomplete="off" placeholder="🔍 Buscar matéria…" value="${esc(ui.buscaMat || "")}" data-act-input="buscaMat" aria-label="Buscar matéria">
+      <button class="btn xs ghost" id="buscaX" data-act="buscaLimpar" aria-label="Limpar busca" ${qBusca ? "" : 'style="display:none"'}>✕</button>
+    </div>` : "";
 
   return `
     <div class="page-head"><h2>Matérias</h2><span class="sp grow"></span>
@@ -1566,6 +1650,7 @@ function viewSubjects(c){
       <button class="btn xs" data-act="newSubject" data-cid="${c.id}">+ Matéria</button>
     </div>
     <p class="muted small" style="margin-bottom:12px">${esc(c.name)}</p>
+    ${busca}
     ${selOn ? selBarHtml(c.subjects.length) : ""}
     ${list}
   `;
@@ -1826,7 +1911,6 @@ function viewTopic(c){
         : `<div class="empty"><b>Nenhuma questão ainda</b>Crie uma aqui ou importe um JSON com várias de uma vez.</div>`}
       <div class="row wrap" style="margin-top:10px">
         <button class="btn xs ghost" data-act="importQuestions" data-tid="${t.id}">📥 Importar JSON</button>
-        <button class="btn xs ghost" data-act="exemploQuestoes">ℹ️ Exemplo</button>
         ${(t.questions||[]).length ? `<button class="btn xs ghost" data-act="toggleQList" data-tid="${t.id}">${listaQ ? "🙈 Ocultar questões" : "👁️ Gerenciar questões"}</button>` : ""}
       </div>
       ${(t.questions||[]).length && listaQ ? `<div class="list" style="margin-top:10px">${questoes}</div>` : ""}
@@ -2518,6 +2602,27 @@ document.addEventListener("change", (ev)=>{
 
 const ACTIONS = {};
 
+/* busca de matérias: filtra a lista na hora, sem recarregar a tela (o teclado não fecha) */
+function aplicarBuscaMat(){
+  const q = norm(ui.buscaMat || "");
+  let visiveis = 0;
+  document.querySelectorAll("#subjList .item[data-nome]").forEach(r=>{
+    const ok = !q || r.dataset.nome.includes(q);
+    r.style.display = ok ? "" : "none";
+    if(ok) visiveis++;
+  });
+  const vazia = document.getElementById("buscaVazia");
+  if(vazia) vazia.style.display = (q && !visiveis) ? "" : "none";
+  const x = document.getElementById("buscaX");
+  if(x) x.style.display = q ? "" : "none";
+}
+ACTIONS.buscaMat = (el)=>{ ui.buscaMat = el.value; aplicarBuscaMat(); };
+ACTIONS.buscaLimpar = ()=>{
+  ui.buscaMat = "";
+  const i = document.getElementById("buscaMat"); if(i){ i.value = ""; i.focus(); }
+  aplicarBuscaMat();
+};
+
 ACTIONS.histAbrir = (el)=>{
   const f = findTopicById(el.dataset.tid); if(!f) return toast("Esse conteúdo não existe mais");
   ui.cid = f.concurso.id; ui.sid = f.subject.id; ui.tid = f.topic.id; ui.tab = "topic";
@@ -2625,12 +2730,74 @@ function syncThemeBtn(){
   const b = document.getElementById("themeBtn");
   if(b){ const l = themeAtual() === "light"; b.textContent = l ? "🌙" : "☀️"; b.title = l ? "Mudar para o modo noturno" : "Mudar para o modo diurno"; }
 }
+const SKINS = {
+  padrao:   { nome:"Padrão",      ico:"🌙", fonteNome:"Arial",     fonte:"Arial,Helvetica,sans-serif",                      cores:["#6c8cff","#22d3a6","#111a28"], bgEscuro:"#070b12", bgClaro:"#f3f6fb" },
+  floresta: { nome:"Floresta",    ico:"🌲", fonteNome:"Georgia",   fonte:"Georgia,'Times New Roman',serif",                 cores:["#34d399","#a3e635","#0f1c15"], bgEscuro:"#06100c", bgClaro:"#f1f8f4" },
+  sunset:   { nome:"Pôr do sol",  ico:"🌅", fonteNome:"Trebuchet", fonte:"'Trebuchet MS','Gill Sans','Segoe UI',sans-serif", cores:["#fb923c","#f472b6","#1f1215"], bgEscuro:"#130a0c", bgClaro:"#fdf6f1" },
+  oceano:   { nome:"Oceano",      ico:"🌊", fonteNome:"Verdana",   fonte:"Verdana,Tahoma,'DejaVu Sans',sans-serif",         cores:["#22d3ee","#5eead4","#0b2230"], bgEscuro:"#04121a", bgClaro:"#eff8fb" },
+  violeta:  { nome:"Violeta",     ico:"🔮", fonteNome:"Courier",   fonte:"'Courier New','Lucida Console',monospace",        cores:["#a78bfa","#f0abfc","#1a1230"], bgEscuro:"#0d0817", bgClaro:"#f6f3fd" }
+};
+function skinSalva(){
+  let k = db && db.profile && db.profile.skin;
+  if(!k){ try{ k = store.getItem("helpestudo_skin"); }catch(e){} }
+  return SKINS[k] ? k : "padrao";
+}
+function syncMetaTheme(){
+  const m = document.querySelector('meta[name="theme-color"]'); if(!m) return;
+  const k = document.documentElement.getAttribute("data-skin") || "padrao";
+  const sk = SKINS[k] || SKINS.padrao;
+  m.setAttribute("content", themeAtual() === "light" ? sk.bgClaro : sk.bgEscuro);
+}
+function aplicarSkin(k){
+  if(!SKINS[k]) k = "padrao";
+  const h = document.documentElement;
+  const atual = h.getAttribute("data-skin") || "padrao";
+  if(atual !== k){
+    if(k === "padrao") h.removeAttribute("data-skin"); else h.setAttribute("data-skin", k);
+  }
+  syncMetaTheme();
+}
 function applyTheme(t){
   document.documentElement.setAttribute("data-theme", t);
-  const m = document.querySelector('meta[name="theme-color"]'); if(m) m.setAttribute("content", t === "light" ? "#f3f6fb" : "#070b12");
+  syncMetaTheme();
   try{ store.setItem("helpestudo_theme", t); }catch(e){}
   syncThemeBtn();
 }
+function temasCardHtml(){
+  const salvo = skinSalva();
+  const atual = ui.skinPrev || salvo;
+  const mudou = atual !== salvo;
+  const tiles = Object.keys(SKINS).map(k=>{
+    const sk = SKINS[k];
+    return `<button type="button" class="skin-tile ${k === atual ? "on" : ""}" data-act="skinPick" data-skin="${k}" style="--font:${sk.fonte}" aria-pressed="${k === atual}">
+      <span class="skin-dots"><i style="background:${sk.cores[0]}"></i><i style="background:${sk.cores[1]}"></i><i style="background:${sk.cores[2]}"></i></span>
+      <b>${sk.ico} ${sk.nome}${k === salvo ? " ✓" : ""}</b>
+      <span class="skin-font">Aa · ${sk.fonteNome}</span>
+    </button>`;
+  }).join("");
+  return `
+    <div class="card">
+      <div class="card-title"><h3>🎨 Temas</h3></div>
+      <p class="hint">Cada tema muda as cores e a fonte. O modo dia/noite (☀️/🌙 no topo) funciona em todos.</p>
+      <div class="skin-grid">${tiles}</div>
+      <button class="btn primary block ${mudou ? "" : "is-off"}" data-act="skinSave">${mudou ? "💾 Salvar tema" : "✔ Tema salvo"}</button>
+    </div>`;
+}
+ACTIONS.skinPick = (el)=>{
+  const k = el.dataset.skin; if(!SKINS[k]) return;
+  ui.skinPrev = (k === skinSalva()) ? null : k;
+  aplicarSkin(k);
+  render();
+};
+ACTIONS.skinSave = ()=>{
+  const k = ui.skinPrev; if(!k) return;
+  db.profile.skin = k;
+  try{ store.setItem("helpestudo_skin", k); }catch(e){}
+  ui.skinPrev = null;
+  aplicarSkin(k);
+  saveDB(); render();
+  toast("Tema salvo: " + SKINS[k].nome);
+};
 ACTIONS.toggleTheme = ()=>{ applyTheme(themeAtual() === "light" ? "dark" : "light"); };
 
 /* ==================================================================
@@ -5727,6 +5894,8 @@ function viewDados(){
       <div class="kv"><span>Conteúdos</span><b>${tops}</b></div>
       <div class="kv"><span>Horas registradas</span><b>${fmtMin(mins)}</b></div>
     </div>
+
+    ${temasCardHtml()}
 
     ${historicoCardHtml()}
 
