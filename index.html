@@ -877,7 +877,7 @@ html[data-skin="violeta"][data-theme="light"]{
 
 /* ---------- constantes ---------- */
 const STORAGE_KEY = "helpestudo_v1";
-const APP_VERSION = "2.5";
+const APP_VERSION = "2.6";
 const DIFFS = [
   { v: 0, label: "Muito difícil" },
   { v: 3, label: "Difícil" },
@@ -2446,6 +2446,7 @@ function renderRunner(c){
             ${q.comment ? `<div style="margin-top:6px">${esc(q.comment)}</div>` : ""}
           </div>` : ""}
       </div>
+      ${iaBtnHtml(respondida)}
       ${qNoteHtml(t, q, respondida, p)}
       <div class="row" style="margin-top:12px">
         ${respondida
@@ -4888,7 +4889,7 @@ function resetRodada(p){
 }
 
 /* --- bloqueio: enquanto resolve questões, qualquer outro botão pergunta antes --- */
-const ACOES_LIVRES = new Set(["answerQuestion","nextQuestion","finishPractice","mixFinish","mixEnd","toggleTheme","speak","toggleNote"]);
+const ACOES_LIVRES = new Set(["answerQuestion","nextQuestion","finishPractice","mixFinish","mixEnd","toggleTheme","speak","toggleNote","pedirIA"]);
 function praticaAtiva(){
   const p = ui.practice;
   return !!(p && (p.type === "quiz" || p.type === "mix") && !p.setup && !p.summary);
@@ -4916,6 +4917,41 @@ function pedirSairPratica(depois){
 window.addEventListener("beforeunload", (e)=>{
   if(praticaAtiva()){ e.preventDefault(); e.returnValue = ""; }
 });
+
+/* --- pedir explicação para a IA (prompt pronto com a questão e a alternativa marcada) --- */
+function questaoAtual(p){
+  if(p.type === "mix"){
+    const it = p.items[p.index];
+    const f = it && findTopicById(it.tid);
+    return f ? f.topic.questions.find(x=>x.id === it.qid) : null;
+  }
+  const t = findTopicById(p.tid)?.topic; if(!t) return null;
+  const l = itensDaPratica(t, p);
+  return l[Math.min(p.index, l.length - 1)] || null;
+}
+function iaBtnHtml(respondida){
+  return respondida
+    ? `<button class="btn sm block" style="margin-top:12px" data-act="pedirIA">🤖 Pedir explicação para IA</button>`
+    : "";
+}
+function promptExplicacao(q, marcada){
+  const acertou = Number(marcada) === Number(q.correct);
+  const letra = i => LETRAS[i] || String(i + 1);
+  const opcoes = q.options.map((o,i)=> letra(i) + ") " + o + (i === Number(marcada) ? "   ← MARCADA POR MIM" : "")).join("\n");
+  return "Por favor, explique de forma bem simples e didática a questão abaixo, que eu " + (acertou ? "ACERTEI" : "ERREI") +
+    ". Pode explicar usando uma linguagem simples e bem resumida. A questão é a seguinte:\n\n" +
+    q.text + "\n\n" + opcoes + "\n\n" +
+    "Alternativa que eu marquei: " + letra(Number(marcada)) + "\n" +
+    "Gabarito (resposta correta): " + letra(Number(q.correct));
+}
+ACTIONS.pedirIA = ()=>{
+  const p = ui.practice; if(!p) return;
+  if(p.answered === null || p.answered === undefined) return toast("Responda a questão primeiro");
+  const q = questaoAtual(p); if(!q) return;
+  exemploBox("🤖 Pedir explicação para IA", promptExplicacao(q, p.answered),
+    "Copie o prompt e cole na sua IA. A alternativa que você marcou já está indicada.",
+    "📋 Copiar prompt", "Prompt copiado. Cole na sua IA.");
+};
 
 /* --- anotação por questão --- */
 function qNoteHtml(t, q, respondida, p){
@@ -5296,6 +5332,7 @@ function renderMixRunner(c){
           ${q.comment ? `<div style="margin-top:6px">${esc(q.comment)}</div>` : ""}
         </div>` : ""}
     </div>
+    ${iaBtnHtml(respondida)}
     ${qNoteHtml(f.topic, q, respondida, p)}
     <div class="row" style="margin-top:12px">
       ${respondida
@@ -6593,7 +6630,7 @@ function closeModal(){
 ACTIONS.closeModal = ()=>{ closeModal(); };
 
 /* ---------- caixinha de exemplo de JSON (abre por cima do modal) ---------- */
-function exemploBox(titulo, texto, dica){
+function exemploBox(titulo, texto, dica, rotulo, aviso){
   const root = document.getElementById("exemploRoot");
   root.innerHTML = `
     <div class="modal-backdrop" data-act="closeExemplo"></div>
@@ -6608,7 +6645,7 @@ function exemploBox(titulo, texto, dica){
       </div>
       <div class="modal-foot">
         <button type="button" class="btn ghost" data-act="closeExemplo">Fechar</button>
-        <button type="button" class="btn primary" data-act="copyExemplo">📋 Copiar exemplo</button>
+        <button type="button" class="btn primary" data-act="copyExemplo" data-aviso="${esc(aviso || "Exemplo copiado")}">${esc(rotulo || "📋 Copiar exemplo")}</button>
       </div>
     </div>`;
   root.classList.add("open");
@@ -6638,11 +6675,12 @@ function copiarTexto(txt, ok){
   }else fallback();
 }
 
-ACTIONS.copyExemplo = ()=>{
+ACTIONS.copyExemplo = (btn)=>{
   const el = document.getElementById("exemploTexto");
   const txt = el ? el.textContent : "";
   if(!txt) return;
-  copiarTexto(txt, ()=> toast("Exemplo copiado"));
+  const aviso = (btn && btn.dataset && btn.dataset.aviso) || "Exemplo copiado";
+  copiarTexto(txt, ()=> toast(aviso));
 };
 
 let confirmCb = null;
