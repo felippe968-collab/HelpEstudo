@@ -719,6 +719,15 @@ html[data-skin="violeta"][data-theme="light"]{
   --glow-1:#e8defb;--glow-2:#efe8fc;--top-a:rgba(246,243,253,.96);--top-b:rgba(246,243,253,.8);
 }
 
+/* mnemônicas */
+.mn{border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:10px;background:var(--card-2)}
+.mn-head{display:flex;align-items:center;gap:8px}
+.mn-sigla{font-size:22px;letter-spacing:3px;color:var(--accent);font-weight:800;overflow-wrap:anywhere}
+.mn-tit{font-size:12px;color:var(--muted)}
+.mn-rows{margin-top:8px}
+.mn-row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
+.mn-l{flex:0 0 36px;height:36px;border-radius:10px;display:grid;place-items:center;font-weight:800;font-size:18px;background:var(--x0d1521);color:var(--accent);border:1px solid var(--line-2)}
+.mn-t{flex:1;min-width:0;font-size:14px;line-height:1.4;padding-top:7px;overflow-wrap:anywhere}
 /* escolha de tema em Dados */
 .skin-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 12px}
 .skin-tile{border:1px solid var(--line-2);background:var(--card-2);border-radius:14px;padding:12px;text-align:left;display:flex;flex-direction:column;gap:6px;color:var(--txt);min-width:0}
@@ -877,7 +886,7 @@ html[data-skin="violeta"][data-theme="light"]{
 
 /* ---------- constantes ---------- */
 const STORAGE_KEY = "helpestudo_v1";
-const APP_VERSION = "2.6";
+const APP_VERSION = "2.7";
 const DIFFS = [
   { v: 0, label: "Muito difícil" },
   { v: 3, label: "Difícil" },
@@ -1153,6 +1162,14 @@ function normalize(d){
           : [];
         t.pdfs = Array.isArray(t.pdfs)
           ? t.pdfs.map(f=>({ id: f.id || uid(), name: String(f.name||"ebook.pdf"), size: Number(f.size)||0 }))
+          : [];
+        t.mnemos = Array.isArray(t.mnemos)
+          ? t.mnemos.map(m=>({
+              id: m.id || uid(),
+              sigla: String(m.sigla || "").slice(0, 60),
+              titulo: String(m.titulo || "").slice(0, 120),
+              itens: (Array.isArray(m.itens) ? m.itens : []).map(i=>({ letra: String(i.letra || "").slice(0, 4), texto: String(i.texto || "").slice(0, 400) })).filter(i=>i.letra)
+            })).filter(m=>m.sigla)
           : [];
         t.revisoes = Array.isArray(t.revisoes)
           ? t.revisoes.map(r=>({ id: r.id || uid(), date: String(r.date||""), nivel: String(r.nivel||"") }))
@@ -1872,6 +1889,8 @@ function viewTopic(c){
       </button>
       <p class="hint" style="text-align:center">Isso abate direto das horas restantes do concurso (${fmtMin(totalMin)} nesta matéria).</p>
     </div>
+
+    ${mnemoCardHtml(t)}
 
     ${revCardHtml(t)}
 
@@ -3032,6 +3051,184 @@ ACTIONS.delPdf = (el)=>{
     pdfDel(m.id);
     saveDB(); render(); toast("PDF removido");
   });
+};
+
+/* ==================================================================
+   MNEMÔNICAS por conteúdo (sigla + letra → significado, de cima para baixo)
+   ================================================================== */
+function mnemoCardHtml(t){
+  const lista = t.mnemos || [];
+  const blocos = lista.map(m=>`
+    <div class="mn">
+      <div class="mn-head">
+        <span class="mn-sigla">${esc(m.sigla)}</span>
+        ${m.titulo ? `<span class="mn-tit">${esc(m.titulo)}</span>` : ""}
+        <span class="sp grow"></span>
+        <button class="btn xs ghost" data-act="mnEdit" data-tid="${t.id}" data-id="${m.id}" title="Editar" aria-label="Editar mnemônica">✏️</button>
+        <button class="btn xs ghost" data-act="mnDel" data-tid="${t.id}" data-id="${m.id}" title="Apagar" aria-label="Apagar mnemônica">🗑️</button>
+      </div>
+      <div class="mn-rows">
+        ${m.itens.map(i=>`<div class="mn-row"><span class="mn-l">${esc(i.letra)}</span><span class="mn-t">${esc(i.texto)}</span></div>`).join("")}
+      </div>
+    </div>`).join("");
+  return `
+    <div class="card">
+      <div class="card-title"><h3>🧠 Mnemônica</h3><span class="sp"></span>
+        <button class="btn xs ghost" data-act="mnIA" data-tid="${t.id}">🤖 IA</button>
+        <button class="btn xs" data-act="mnNew" data-tid="${t.id}">+ Mnemônica</button>
+      </div>
+      ${blocos || '<div class="empty"><b>Nenhuma mnemônica ainda</b>Crie uma sigla (ex: NIR) e diga o que cada letra lembra. Ou peça para a IA.</div>'}
+    </div>`;
+}
+/* "N - texto" por linha → [{letra, texto}] */
+function parseLinhasMnemo(txt){
+  const out = [];
+  String(txt || "").replace(/\r/g, "").split("\n").forEach(l=>{
+    l = l.trim(); if(!l) return;
+    let m = l.match(/^(\S{1,4}?)\s*[-–—:=)]\s*(.*)$/);
+    if(!m) m = l.match(/^(\S{1,4})\s+(.*)$/);
+    if(m) out.push({ letra: m[1].toUpperCase(), texto: m[2].trim() });
+    else if(l.length <= 4) out.push({ letra: l.toUpperCase(), texto: "" });
+  });
+  return out;
+}
+function mnemoForm(t, m){
+  const novo = !m;
+  const linhasIni = m ? m.itens.map(i=>i.letra + " - " + i.texto).join("\n") : "";
+  showModal(novo ? "Nova mnemônica" : "Editar mnemônica", `
+    <div class="field"><label for="mnSigla">Sigla / palavra</label>
+      <input id="mnSigla" name="sigla" class="input" type="text" maxlength="60" value="${esc(m ? m.sigla : "")}" placeholder="Ex: NIR" autocomplete="off"></div>
+    <div class="field"><label for="mnTit">Título (opcional)</label>
+      <input id="mnTit" name="titulo" class="input" type="text" maxlength="120" value="${esc(m ? m.titulo : "")}" placeholder="Ex: Paroxítonas terminadas em"></div>
+    <div class="field"><label for="mnLin">Letra - significado (uma por linha, de cima para baixo)</label>
+      <textarea id="mnLin" name="linhas" class="input" style="min-height:140px" placeholder="N - Paroxítonas terminadas em N&#10;I - Paroxítonas terminadas em I&#10;R - Paroxítonas terminadas em R">${esc(linhasIni)}</textarea>
+      <div class="hint">Ao digitar a sigla, as letras aparecem aqui sozinhas; é só completar.</div></div>
+  `, novo ? "Criar" : "Salvar", (vals)=>{
+    const sigla = String(vals.sigla || "").trim();
+    if(!sigla) return toast("Escreva a sigla") || false;
+    const itens = parseLinhasMnemo(vals.linhas);
+    if(!itens.length) return toast("Coloque ao menos uma letra com seu significado") || false;
+    t.mnemos = t.mnemos || [];
+    if(novo) t.mnemos.push({ id: uid(), sigla, titulo: String(vals.titulo || "").trim(), itens });
+    else { m.sigla = sigla; m.titulo = String(vals.titulo || "").trim(); m.itens = itens; }
+    saveDB(); render(); toast(novo ? "Mnemônica criada" : "Mnemônica salva");
+    return true;
+  }, { after: ()=>{
+    const sg = document.getElementById("mnSigla"), ta = document.getElementById("mnLin");
+    let sujo = !novo;
+    ta.addEventListener("input", ()=>{ sujo = true; });
+    sg.addEventListener("input", ()=>{
+      if(sujo && ta.value.trim()) return;
+      const letras = [...sg.value.replace(/\s+/g, "")].map(x=>x.toUpperCase());
+      ta.value = letras.map(x=>x + " - ").join("\n");
+      sujo = false;
+    });
+  }});
+}
+ACTIONS.mnNew = (el)=>{ const f = findTopicById(el.dataset.tid); if(f) mnemoForm(f.topic, null); };
+ACTIONS.mnEdit = (el)=>{
+  const f = findTopicById(el.dataset.tid); if(!f) return;
+  const m = (f.topic.mnemos || []).find(x=>x.id === el.dataset.id); if(m) mnemoForm(f.topic, m);
+};
+ACTIONS.mnDel = (el)=>{
+  const f = findTopicById(el.dataset.tid); if(!f) return;
+  const t = f.topic, m = (t.mnemos || []).find(x=>x.id === el.dataset.id); if(!m) return;
+  confirmBox("Apagar mnemônica?", "“" + m.sigla + "” será removida deste conteúdo.", ()=>{
+    t.mnemos = t.mnemos.filter(x=>x.id !== m.id); saveDB(); render(); toast("Mnemônica apagada");
+  });
+};
+
+/* --- mnemônica com IA: prompt + colar JSON --- */
+const MNEMO_JSON_EXEMPLO = JSON.stringify({
+  tema: "Acentuação gráfica",
+  mnemonicas: [{
+    sigla: "NIR",
+    titulo: "Paroxítonas terminadas em",
+    itens: [
+      { letra: "N", texto: "Paroxítonas terminadas em N" },
+      { letra: "I", texto: "Paroxítonas terminadas em I" },
+      { letra: "R", texto: "Paroxítonas terminadas em R" }
+    ]
+  }]
+}, null, 2);
+function promptMnemo(o){
+  return "Crie " + o.qtd + (o.qtd === 1 ? " mnemônica" : " mnemônicas") + " (macete de memorização) para o tema \"" + o.tema + "\" (matéria: " + o.materia + ")" +
+    (o.banca ? ", seguindo o padrão da banca " + o.banca : "") + (o.assunto ? ". O que preciso memorizar: " + o.assunto : "") + ". " +
+    "A sigla deve ser uma palavra ou expressão curta e fácil de lembrar, em que cada letra represente um item importante do tema (como NIR, em que N, I e R lembram as terminações das paroxítonas que levam acento). " +
+    "Em \"itens\", coloque a letra e um texto curto do que ela lembra, na ordem das letras da sigla. " +
+    "Siga exatamente o mesmo formato do JSON de exemplo abaixo, sem mudar nenhum nome de campo. Responda somente com o JSON, sem texto extra e sem markdown.\n\n" + MNEMO_JSON_EXEMPLO;
+}
+function lerMnemoIA(txt){
+  let limpo = String(txt || "").replace(/```json|```/gi, "").trim();
+  let j = null;
+  try{ j = JSON.parse(limpo); }catch(e){
+    const a = limpo.search(/[\[{]/), b = Math.max(limpo.lastIndexOf("}"), limpo.lastIndexOf("]"));
+    if(a >= 0 && b > a){ try{ j = JSON.parse(limpo.slice(a, b + 1)); }catch(e2){} }
+  }
+  if(j == null || typeof j !== "object") return { erro:"json" };
+  let lista = Array.isArray(j) ? j : (j.mnemonicas || j.mnemonicos || j.mnemonics || j.mnemos || (j.sigla ? [j] : null));
+  if(!Array.isArray(lista)) return { erro:"estrutura" };
+  const out = [];
+  lista.forEach(m=>{
+    if(!m || typeof m !== "object") return;
+    const sigla = String(m.sigla || m.mnemonica || m.palavra || "").trim();
+    const brutos = m.itens || m.linhas || m.letras || m.items || [];
+    const itens = [];
+    (Array.isArray(brutos) ? brutos : []).forEach(i=>{
+      if(typeof i === "string"){ parseLinhasMnemo(i).forEach(x=>itens.push(x)); return; }
+      if(!i || typeof i !== "object") return;
+      const letra = String(i.letra || i.l || i.letter || "").trim().toUpperCase().slice(0, 4);
+      const texto = String(i.texto || i.significado || i.exemplo || i.descricao || i.text || "").trim();
+      if(letra) itens.push({ letra, texto });
+    });
+    if(sigla && itens.length) out.push({ id: uid(), sigla: sigla.slice(0, 60), titulo: String(m.titulo || m.title || "").trim().slice(0, 120), itens });
+  });
+  return out.length ? { lista: out } : { erro:"vazio" };
+}
+ACTIONS.mnIA = (el)=>{
+  const f = findTopicById(el.dataset.tid); if(!f) return;
+  const t = f.topic, c = concursoAtual();
+  showModal("🤖 Mnemônica com IA", `
+    <div class="field"><label for="mnTema">Tema</label>
+      <input id="mnTema" class="input" type="text" maxlength="120" value="${esc(t.name)}"></div>
+    <div class="field"><label for="mnAss">O que memorizar (opcional)</label>
+      <input id="mnAss" class="input" type="text" maxlength="160" placeholder="Ex: regras de acentuação das paroxítonas"></div>
+    <div class="two">
+      <div class="field"><label for="mnBan">Banca (opcional)</label>
+        <input id="mnBan" class="input" type="text" maxlength="60" value="${esc(c && c.banca || "")}" placeholder="Ex: Vunesp"></div>
+      <div class="field"><label for="mnQtd">Quantas</label>
+        <input id="mnQtd" class="input" type="number" min="1" max="5" step="1" inputmode="numeric" value="1"></div>
+    </div>
+    <div class="field"><label for="mnPrompt">1. Copie o prompt e cole na sua IA</label>
+      <textarea id="mnPrompt" class="input" readonly style="min-height:110px;font-size:11px"></textarea>
+      <button type="button" class="btn sm block" style="margin-top:8px" id="mnCopy">📋 Copiar prompt</button></div>
+    <div class="field"><label for="mnJson">2. Cole aqui o JSON que a IA devolveu</label>
+      <textarea id="mnJson" name="json" class="input" style="min-height:110px;font-size:11px" placeholder='{"mnemonicas":[{"sigla":"NIR","itens":[{"letra":"N","texto":"..."}]}]}'></textarea></div>
+  `, "Importar mnemônicas", (vals)=>{
+    if(!String(vals.json || "").trim()) return toast("Cole o JSON da IA primeiro") || false;
+    const r = lerMnemoIA(vals.json);
+    if(r.erro === "json") return toast("Não consegui ler esse JSON") || false;
+    if(r.erro) return toast("Não achei mnemônicas válidas no JSON") || false;
+    t.mnemos = (t.mnemos || []).concat(r.lista);
+    saveDB(); render();
+    toast(r.lista.length + (r.lista.length === 1 ? " mnemônica adicionada" : " mnemônicas adicionadas"));
+    return true;
+  }, { after: ()=>{
+    const g = id=>document.getElementById(id);
+    const montar = ()=> promptMnemo({
+      qtd: Math.max(1, Math.min(5, Math.round(Number(g("mnQtd").value) || 1))),
+      tema: g("mnTema").value.trim() || t.name, materia: f.subject.name,
+      banca: g("mnBan").value.trim(), assunto: g("mnAss").value.trim()
+    });
+    const atualizar = ()=>{ g("mnPrompt").value = montar(); };
+    ["mnTema","mnAss","mnBan","mnQtd"].forEach(id=> g(id).addEventListener("input", atualizar));
+    g("mnCopy").addEventListener("click", ()=>{
+      const b = g("mnBan").value.trim();
+      if(b && c && c.banca !== b){ c.banca = b; saveDB(); }
+      copiarTexto(montar(), ()=> toast("Prompt copiado. Cole na sua IA."));
+    });
+    atualizar();
+  }});
 };
 
 /* ==================================================================
