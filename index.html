@@ -719,6 +719,29 @@ html[data-skin="violeta"][data-theme="light"]{
   --glow-1:#e8defb;--glow-2:#efe8fc;--top-a:rgba(246,243,253,.96);--top-b:rgba(246,243,253,.8);
 }
 
+/* Links e vídeos: formas de visualizar (só neste card) */
+.lkmodes{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
+.lkmodes::-webkit-scrollbar{display:none}
+.lkmodes button{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;padding:6px 11px;border-radius:99px;border:1px solid var(--line-2);background:var(--card-2);color:var(--muted);font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer}
+.lkmodes button.on{border-color:var(--accent);color:var(--txt);box-shadow:0 0 0 1px var(--accent) inset}
+.lkv-compacto .lk{padding:6px 8px;gap:8px}
+.lkv-compacto .lk .lkthumb,.lkv-compacto .lk .lkph{width:44px;height:30px;font-size:15px;border-radius:7px}
+.lkv-compacto .lk .lkt span{display:none}
+.lkv-compacto .lk .lkt b{font-size:13px;-webkit-line-clamp:1}
+.lkv-grade,.lkv-grande{display:grid;gap:10px}
+.lkv-grade{grid-template-columns:1fr 1fr}
+.lkv-grande{grid-template-columns:1fr}
+.lkv-carrossel{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px;-webkit-overflow-scrolling:touch}
+.lkv-grade .lk,.lkv-grande .lk,.lkv-carrossel .lk{position:relative;flex-direction:column;align-items:stretch;gap:8px;padding:8px;margin:0}
+.lkv-grade .lk + .lk,.lkv-grande .lk + .lk,.lkv-carrossel .lk + .lk{margin-top:0}
+.lkv-carrossel .lk{flex:0 0 78%;max-width:340px;scroll-snap-align:start}
+.lkv-grade .lk .lkmain,.lkv-grande .lk .lkmain,.lkv-carrossel .lk .lkmain{flex-direction:column;align-items:stretch;gap:8px;flex:0 0 auto}
+.lkv-grade .lk .lkthumb,.lkv-grande .lk .lkthumb,.lkv-carrossel .lk .lkthumb,
+.lkv-grade .lk .lkph,.lkv-grande .lk .lkph,.lkv-carrossel .lk .lkph{width:100%;height:auto;aspect-ratio:16/9;border-radius:10px;font-size:34px}
+.lkv-grande .lk .lkt b{font-size:16px}
+.lkv-grade .lk .icon-btn,.lkv-grande .lk .icon-btn,.lkv-carrossel .lk .icon-btn{position:absolute;top:14px;background:var(--card);border:1px solid var(--line-2)}
+.lkv-grade .lk .icon-btn[data-act="editLink"],.lkv-grande .lk .icon-btn[data-act="editLink"],.lkv-carrossel .lk .icon-btn[data-act="editLink"]{right:52px}
+.lkv-grade .lk .icon-btn[data-act="delLink"],.lkv-grande .lk .icon-btn[data-act="delLink"],.lkv-carrossel .lk .icon-btn[data-act="delLink"]{right:14px}
 /* mnemônicas */
 .mn{border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:10px;background:var(--card-2)}
 .mn-head{display:flex;align-items:center;gap:8px}
@@ -886,7 +909,7 @@ html[data-skin="violeta"][data-theme="light"]{
 
 /* ---------- constantes ---------- */
 const STORAGE_KEY = "helpestudo_v1";
-const APP_VERSION = "2.7";
+const APP_VERSION = "2.9";
 const DIFFS = [
   { v: 0, label: "Muito difícil" },
   { v: 3, label: "Difícil" },
@@ -1716,6 +1739,7 @@ function viewSubject(c){
           </button>
           <span class="right">${velhoBadge}${rev}${badge}
             <button class="btn xs ghost" data-act="renameTopic" data-sid="${s.id}" data-tid="${t.id}" title="Editar nome do conteúdo" aria-label="Editar nome do conteúdo">✏️</button>
+            <button class="btn xs ghost" data-act="dupTopic" data-tid="${t.id}" title="Duplicar conteúdo" aria-label="Duplicar conteúdo">📑</button>
           </span>
           ${mvHtml("topics", t.id, ti, s.topics.length, s.id)}
         </div>`;
@@ -1846,9 +1870,10 @@ function viewTopic(c){
 
     <div class="card">
       <div class="card-title"><h3>🔗 Links e vídeos</h3><span class="sp"></span>
+        ${(t.links||[]).length > 1 && !selAtivo("links", t.id) ? `<button class="btn xs ghost" data-act="selStart" data-kind="links" data-sid="${t.id}" title="Apagar vários links" aria-label="Apagar vários links">🗑️ Vários</button>` : ""}
         <button class="btn xs" data-act="addLink" data-tid="${t.id}">+ Link</button>
       </div>
-      ${(t.links||[]).length ? t.links.map(l=>linkHtml(t, l)).join("") : '<div class="empty">Cole o link de um vídeo do YouTube ou de um site para estudar este conteúdo.</div>'}
+      ${linksBodyHtml(t)}
     </div>
 
     <div class="card">
@@ -2643,6 +2668,44 @@ ACTIONS.buscaLimpar = ()=>{
   aplicarBuscaMat();
 };
 
+/* escolha da visualização de "Links e vídeos": vale para todos os conteúdos e fica salva */
+ACTIONS.linkView = (el)=>{
+  const v = el.dataset.v; if(!LINK_VIEWS[v]) return;
+  db.profile.linksView = v;
+  saveDB(); render();
+};
+
+/* duplicar conteúdo: copia o material de estudo e zera o progresso */
+ACTIONS.dupTopic = async (el)=>{
+  const f = findTopicById(el.dataset.tid); if(!f) return;
+  const s = f.subject, t = f.topic;
+  const c = JSON.parse(JSON.stringify(t));
+  const base = t.name + " (cópia)";
+  let nome = base, n = 2;
+  while(s.topics.some(x=>norm(x.name) === norm(nome))) nome = base + " " + n++;
+  c.id = uid(); c.name = nome; c.done = false;
+  c.lastDone = ""; c.lastVisit = "";
+  c.praticas = {}; c.revisoes = [];
+  c.definitions = (c.definitions || []).map(x=>Object.assign(x, { id: uid() }));
+  c.cards = (c.cards || []).map(x=>Object.assign(x, { id: uid() }));
+  c.questions = (c.questions || []).map(q=>Object.assign(q, { id: uid(), hits:0, misses:0, last:"", lastDate:"", note:"" }));
+  c.links = (c.links || []).map(x=>Object.assign(x, { id: uid() }));
+  c.mnemos = (c.mnemos || []).map(x=>Object.assign(x, { id: uid() }));
+  if(c.ws){ c.ws.found = []; c.ws.revealed = false; }
+  const pdfs = [];
+  for(const m of (t.pdfs || [])){
+    try{
+      const b = await pdfGet(m.id);
+      if(b){ const id = uid(); await pdfPut(id, b); pdfs.push({ id, name:m.name, size:m.size }); }
+    }catch(e){}
+  }
+  c.pdfs = pdfs;
+  const i = s.topics.indexOf(t);
+  s.topics.splice(i < 0 ? s.topics.length : i + 1, 0, c);
+  saveDB(); render();
+  toast("Conteúdo duplicado: " + nome);
+};
+
 ACTIONS.histAbrir = (el)=>{
   const f = findTopicById(el.dataset.tid); if(!f) return toast("Esse conteúdo não existe mais");
   ui.cid = f.concurso.id; ui.sid = f.subject.id; ui.tid = f.topic.id; ui.tab = "topic";
@@ -2870,6 +2933,38 @@ function linkThumb(l){
   return id ? "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg" : "";
 }
 function linkHost(url){ try{ return new URL(url).hostname.replace(/^www\./,""); }catch(e){ return url; } }
+const LINK_VIEWS = {
+  lista:     { ico:"☰",  nome:"Lista" },
+  grade:     { ico:"▦",  nome:"Grade" },
+  carrossel: { ico:"🎞️", nome:"Carrossel" },
+  grande:    { ico:"🖼️", nome:"Grande" },
+  compacto:  { ico:"▭",  nome:"Compacto" }
+};
+function linksView(){
+  const v = db && db.profile && db.profile.linksView;
+  return LINK_VIEWS[v] ? v : "lista";     // padrão: lista (como era antes)
+}
+function linksModosHtml(){
+  const atual = linksView();
+  return `<div class="lkmodes" role="group" aria-label="Como ver os links">` +
+    Object.keys(LINK_VIEWS).map(k=>`<button type="button" class="${k === atual ? "on" : ""}" data-act="linkView" data-v="${k}" aria-pressed="${k === atual}">${LINK_VIEWS[k].ico} ${LINK_VIEWS[k].nome}</button>`).join("") +
+    `</div>`;
+}
+/* corpo do card de links: visual escolhido, ou lista com caixinhas quando está apagando vários */
+function linksBodyHtml(t){
+  const links = t.links || [];
+  if(!links.length) return '<div class="empty">Cole o link de um vídeo do YouTube ou de um site para estudar este conteúdo.</div>';
+  if(selAtivo("links", t.id)){
+    return selBarHtml(links.length) + '<div class="list">' + links.map(l=>{
+      const on = ui.sel.ids.includes(l.id);
+      return `<div class="item selectable ${on ? "picked" : ""}" data-act="selToggle" data-id="${l.id}">
+        <button class="check ${on ? "on" : ""}" tabindex="-1" aria-label="Selecionar">✓</button>
+        <span class="txt"><b>${esc(l.title || linkHost(l.url))}</b><span>${esc(linkHost(l.url))}</span></span>
+      </div>`;
+    }).join("") + '</div>';
+  }
+  return linksModosHtml() + `<div class="lkwrap lkv-${linksView()}">${links.map(l=>linkHtml(t, l)).join("")}</div>`;
+}
 function linkHtml(t, l){
   const th = linkThumb(l), yt = !!youtubeId(l.url);
   const media = th
@@ -3603,7 +3698,8 @@ ACTIONS.selToggle = (el)=>{
 ACTIONS.selAll = ()=>{
   const c = concursoAtual(); if(!c || !ui.sel) return;
   let todos = [];
-  if(ui.sel.kind === "subjects") todos = c.subjects.map(x=>x.id);
+  if(ui.sel.kind === "links"){ const f = findTopicById(ui.sel.sid); todos = f ? (f.topic.links || []).map(x=>x.id) : []; }
+  else if(ui.sel.kind === "subjects") todos = c.subjects.map(x=>x.id);
   else { const s = c.subjects.find(x=>x.id === ui.sel.sid); todos = s ? s.topics.map(x=>x.id) : []; }
   ui.sel.ids = (ui.sel.ids.length === todos.length) ? [] : todos;
   const y = window.scrollY; render(); window.scrollTo(0, y);
@@ -3613,6 +3709,16 @@ ACTIONS.selDelete = ()=>{
   const kind = ui.sel.kind, ids = ui.sel.ids.slice();
   if(!ids.length) return;
   const n = ids.length;
+  if(kind === "links"){
+    const f = findTopicById(ui.sel.sid); if(!f) return;
+    const t = f.topic;
+    confirmBox("Apagar " + n + " link" + (n===1?"":"s") + "?", "Os links marcados serão removidos deste conteúdo.", ()=>{
+      t.links = (t.links || []).filter(x=>!ids.includes(x.id));
+      ui.sel = null; saveDB(); render();
+      toast(n + " link" + (n===1?" apagado":"s apagados"));
+    });
+    return;
+  }
   if(kind === "subjects"){
     confirmBox("Apagar " + n + " matéria" + (n===1?"":"s") + "?", "As matérias marcadas e todos os conteúdos delas serão apagados. Isso não devolve as horas já registradas.", ()=>{
       c.subjects = c.subjects.filter(x=>!ids.includes(x.id));
