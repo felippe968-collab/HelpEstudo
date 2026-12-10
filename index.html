@@ -913,7 +913,7 @@ html[data-skin="violeta"][data-theme="light"]{
 
 /* ---------- constantes ---------- */
 const STORAGE_KEY = "helpestudo_v1";
-const APP_VERSION = "3.0";
+const APP_VERSION = "3.1";
 const DIFFS = [
   { v: 0, label: "Muito difícil" },
   { v: 3, label: "Difícil" },
@@ -1179,7 +1179,8 @@ function normalize(d){
               misses: Math.max(0, Number(q.misses) || 0),
               last: (q.last === "ok" || q.last === "erro") ? q.last : "",
               lastDate: String(q.lastDate || ""),
-              note: String(q.note || "").slice(0, 1000)
+              note: String(q.note || "").slice(0, 1000),
+              peso: [1,2,3].includes(Number(q.peso)) ? Number(q.peso) : 0
             })).filter(q=>q.text && q.options.length >= 2)
           : [];
         t.ws = t.ws && Array.isArray(t.ws.grid) ? t.ws : null;
@@ -2337,6 +2338,27 @@ function salvarProgresso(t, p){
   else t.progresso[p.type] = { ids:p.itemsId, pos:feitos, hits:p.hits, misses:p.misses, total, data: todayISO() };
   saveDB();
 }
+const NIVEIS_Q = { 1:{ ico:"🟢", nome:"Fácil" }, 2:{ ico:"🟡", nome:"Médio" }, 3:{ ico:"🔴", nome:"Difícil" } };
+function temNivel(t){ return (t.questions || []).some(q=>[1,2,3].includes(Number(q.peso))); }
+function renderEscolherNivel(t, p){
+  const sel = new Set(p.niveisSel || []);
+  const cont = k => (t.questions || []).filter(q=>Number(q.peso) === k).length;
+  const total = [1,2,3].filter(k=>sel.has(k)).reduce((a,k)=>a + cont(k), 0);
+  const chips = [1,2,3].filter(k=>cont(k) > 0).map(k=>`
+    <button class="btn grow ${sel.has(k) ? "primary" : "ghost"}" data-act="togNivel" data-n="${k}">${NIVEIS_Q[k].ico} ${NIVEIS_Q[k].nome} (${cont(k)})</button>`).join("");
+  return `
+    <div class="page-head">
+      <button class="back" data-act="voltarSetupN">‹</button>
+      <h2>Escolher nível</h2>
+    </div>
+    <div class="practice-stage">
+      <div class="eyebrow">${esc(t.name)}</div>
+      <div class="qtext" style="font-size:19px">Quais níveis você quer praticar?</div>
+      <p class="small muted" style="margin-top:4px">Marque um ou mais. Questões sem nível definido não entram aqui.</p>
+      <div class="row wrap" style="margin-top:14px;gap:8px">${chips}</div>
+      <button class="btn primary block" style="margin-top:14px" data-act="startNivel" ${total ? "" : "disabled"}>▶️ Praticar${total ? " (" + total + ")" : ""}</button>
+    </div>`;
+}
 function renderSetupPratica(t, p){
   const total = fonteDaPratica(t, p.type).length;
   const prog = (t.progresso || {})[p.type];
@@ -2346,6 +2368,7 @@ function renderSetupPratica(t, p){
   const extrasQuiz = p.type === "quiz" ? `
       <div style="margin-top:14px;display:grid;gap:8px">
         ${temHistoricoQ(t) && dif.length ? `<button class="btn block" data-act="startDif">🎯 As que tenho mais dificuldade (${dif.length})</button>` : ""}
+        ${temNivel(t) ? `<button class="btn block" data-act="escolherNivel">🎚️ Escolher por nível</button>` : ""}
         <button class="btn block ghost" data-act="escolherQ">✅ Escolher quais questões</button>
       </div>` : "";
   return `
@@ -2372,7 +2395,7 @@ function renderRunner(c){
   const found = findTopicById(p.tid);
   if(!found){ ui.practice = null; return viewPractice(c); }
   const t = found.topic;
-  if(p.setup) return p.escolher ? renderEscolherQ(t, p) : renderSetupPratica(t, p);
+  if(p.setup) return p.escolher ? renderEscolherQ(t, p) : p.escolherNivel ? renderEscolherNivel(t, p) : renderSetupPratica(t, p);
 
   if(p.type === "def"){
     const items = itensDaPratica(t, p);
@@ -4888,6 +4911,13 @@ function questionModal(t, q){
       <div class="hint">Preencha as 5 alternativas (A a E) e marque a bolinha da correta. Se quiser menos, deixe as últimas em branco (mínimo 2).</div>
     </div>
     <div class="field">
+      <label for="qPeso">Nível da questão (opcional)</label>
+      <select id="qPeso" name="peso" class="input">
+        ${[[0,"Sem nível"],[1,"1 · Fácil"],[2,"2 · Médio"],[3,"3 · Difícil"]].map(([v,n])=>`<option value="${v}" ${(q ? Number(q.peso) || 0 : 0) === v ? "selected" : ""}>${n}</option>`).join("")}
+      </select>
+      <div class="hint">Fica escondido na hora de praticar. Serve para você escolher a prática por nível.</div>
+    </div>
+    <div class="field">
       <label for="qComment">Comentário (opcional)</label>
       <input id="qComment" name="comment" class="input" type="text" maxlength="300" placeholder="Ex: Crase é a fusão de duas vogais iguais" value="${esc(q ? q.comment : "")}">
     </div>
@@ -4903,10 +4933,11 @@ function questionModal(t, q){
     const options = preenchidas.map(o=>o.txt);
     const correct = preenchidas.findIndex(o=>o.i === marcada);
     const comment = (vals.comment || "").trim();
+    const peso = [1,2,3].includes(Number(vals.peso)) ? Number(vals.peso) : 0;
     if(q){
-      q.text = text; q.options = options; q.correct = correct; q.comment = comment;
+      q.text = text; q.options = options; q.correct = correct; q.comment = comment; q.peso = peso;
     }else{
-      t.questions.push({ id: uid(), text, options, correct, comment });
+      t.questions.push({ id: uid(), text, options, correct, comment, peso });
     }
     saveDB(); render(); toast(q ? "Questão atualizada" : "Questão criada");
     return true;
@@ -4967,7 +4998,15 @@ function parseQuestions(raw){
 
     const comment = String(x.explicacao || x.explicação || x.explicacao || x.comentario ||
       x.comment || x.justificativa || "").trim();
-    itens.push({ text, options, correct: idx, comment });
+    let pv = (x.peso !== undefined) ? x.peso : (x.nivel !== undefined) ? x.nivel : (x.weight !== undefined ? x.weight : x.dificuldade);
+    let peso = 0;
+    if(typeof pv === "number" || (typeof pv === "string" && pv.trim() !== "" && !isNaN(Number(pv)))) peso = Math.trunc(Number(pv));
+    else if(typeof pv === "string"){
+      const k = norm(pv);
+      peso = /^facil|easy/.test(k) ? 1 : /^medi|medium/.test(k) ? 2 : /^dific|hard/.test(k) ? 3 : 0;
+    }
+    if(![1,2,3].includes(peso)) peso = 0;
+    itens.push({ text, options, correct: idx, comment, peso });
   });
   return { itens };
 }
@@ -4986,7 +5025,8 @@ const EXEMPLO_QUESTOES = `{
         "Salomão"
       ],
       "correta": 1,
-      "explicacao": "Noé construiu a arca conforme a orientação de Deus. (Gênesis 6)"
+      "explicacao": "Noé construiu a arca conforme a orientação de Deus. (Gênesis 6)",
+      "peso": 1
     },
     {
       "pergunta": "Quem derrotou Golias?",
@@ -4998,7 +5038,8 @@ const EXEMPLO_QUESTOES = `{
         "Salomão"
       ],
       "correta": 2,
-      "explicacao": "Davi derrotou Golias com uma pedra e uma funda."
+      "explicacao": "Davi derrotou Golias com uma pedra e uma funda.",
+      "peso": 2
     }
   ]
 }`;
@@ -5017,9 +5058,10 @@ function promptIA(tipo, o){
     "Use exatamente UMA vírgula por linha, separando as duas partes: NÃO use nenhuma outra vírgula na linha (troque por ponto e vírgula, \"e\" ou travessão), " +
     "porque cada vírgula quebra o texto na importação.";
   if(tipo === "questoes"){
-    return "Gere " + o.qtd + " questões de múltipla escolha " + alvo + ", com níveis mistos entre difícil, médio e fácil, de forma aleatória e sem informar o nível de dificuldade de cada questão" + banca + ". " +
+    return "Gere " + o.qtd + " questões de múltipla escolha " + alvo + ", com níveis mistos entre difícil, médio e fácil, de forma aleatória, sem citar o nível de dificuldade no enunciado, nas alternativas nem na explicação" + banca + ". " +
       "Siga exatamente o mesmo formato do JSON de exemplo abaixo, sem mudar nenhum nome de campo. " +
       "Regras: cada questão tem 5 opções; \"correta\" é a posição da resposta certa começando em 0 (0 = primeira opção); varie a posição da resposta certa entre as questões; \"explicacao\" curta e objetiva; " +
+      "em cada questão, preencha o campo \"peso\" com o nível da questão, usando SOMENTE 1, 2 ou 3 (1 = fácil, 2 = média, 3 = difícil); " +
       "coloque o tema no campo \"titulo\" e pode remover o campo \"_comentario\". Responda somente com o JSON, sem texto extra e sem markdown.\n\n" + EXEMPLO_QUESTOES;
   }
   if(tipo === "card"){
@@ -5115,8 +5157,8 @@ ACTIONS.importQuestions = (el)=>{
     <p class="small muted" style="margin-bottom:10px">Cole o JSON das questões ou escolha o arquivo .json. Elas entram no conteúdo <b style="color:var(--txt)">${esc(t.name)}</b>.</p>
     <div class="field">
       <label for="impQs">JSON das questões</label>
-      <textarea id="impQs" name="json" class="input" style="min-height:140px;font-size:12px" placeholder='{"titulo":"...","questoes":[{"pergunta":"...","opcoes":["A","B","C","D","E"],"correta":1,"explicacao":"..."}]}'></textarea>
-      <div class="hint">Aceita <b>{ "questoes": [...] }</b> ou uma lista <b>[...]</b>. Campos: pergunta, opcoes, correta, explicacao.</div>
+      <textarea id="impQs" name="json" class="input" style="min-height:140px;font-size:12px" placeholder='{"titulo":"...","questoes":[{"pergunta":"...","opcoes":["A","B","C","D","E"],"correta":1,"explicacao":"...","peso":2}]}'></textarea>
+      <div class="hint">Aceita <b>{ "questoes": [...] }</b> ou uma lista <b>[...]</b>. Campos: pergunta, opcoes, correta, explicacao e peso (opcional: 1 fácil, 2 médio, 3 difícil).</div>
       <button type="button" class="btn sm ghost block" style="margin-top:8px" data-act="exemploQuestoes">ℹ️ Ver exemplo de JSON</button>
       <button type="button" class="btn sm block" style="margin-top:8px" data-act="promptQuestoes" data-tid="${t.id}">🤖 Copiar prompt pronto para a IA</button>
     </div>
@@ -5131,8 +5173,12 @@ ACTIONS.importQuestions = (el)=>{
     if(!res.itens.length) return toast("Nenhuma questão válida (precisa de pergunta e 2+ opções)") || false;
     let novas = 0, repetidas = 0;
     res.itens.forEach(q=>{
-      if(t.questions.some(x=>norm(x.text) === norm(q.text))){ repetidas++; return; }
-      t.questions.push({ id: uid(), text:q.text, options:q.options, correct:q.correct, comment:q.comment });
+      const igual = t.questions.find(x=>norm(x.text) === norm(q.text));
+      if(igual){
+        if(!(Number(igual.peso) > 0) && q.peso) igual.peso = q.peso;   // aproveita o nível de uma questão que já existia sem nível
+        repetidas++; return;
+      }
+      t.questions.push({ id: uid(), text:q.text, options:q.options, correct:q.correct, comment:q.comment, peso:q.peso || 0 });
       novas++;
     });
     saveDB(); render();
@@ -5193,7 +5239,7 @@ function embaralhar(arr){
 function resetRodada(p){
   p.index = 0; p.hits = 0; p.misses = 0; p.answered = null;
   p.revealed = false; p.flipped = false; p.summary = false; p.resps = {}; p.respEdit = null;
-  p.setup = false; p.escolher = false;
+  p.setup = false; p.escolher = false; p.escolherNivel = false;
 }
 
 /* --- bloqueio: enquanto resolve questões, qualquer outro botão pergunta antes --- */
@@ -5290,6 +5336,23 @@ ACTIONS.saveQNote = (el, ev)=>{
 ACTIONS.toggleNote = ()=>{ const p = ui.practice; if(!p) return; p.showNote = !p.showNote; render(); };
 
 /* --- escolher quais questões praticar --- */
+ACTIONS.escolherNivel = ()=>{ const p = ui.practice; if(!p) return; p.escolherNivel = true; p.niveisSel = []; render(); };
+ACTIONS.voltarSetupN = ()=>{ const p = ui.practice; if(!p) return; p.escolherNivel = false; render(); };
+ACTIONS.togNivel = (el)=>{
+  const p = ui.practice; if(!p) return;
+  const k = Number(el.dataset.n), set = new Set(p.niveisSel || []);
+  if(set.has(k)) set.delete(k); else set.add(k);
+  p.niveisSel = [...set]; render();
+};
+ACTIONS.startNivel = ()=>{
+  const p = ui.practice; if(!p) return;
+  const f = findTopicById(p.tid); if(!f) return;
+  const set = new Set(p.niveisSel || []);
+  const ids = f.topic.questions.filter(q=>set.has(Number(q.peso))).map(q=>q.id);
+  if(!ids.length) return toast("Marque ao menos um nível");
+  p.itemsId = ids;
+  resetRodada(p); render();
+};
 ACTIONS.startDif = ()=>{
   const p = ui.practice; if(!p) return;
   const f = findTopicById(p.tid); if(!f) return;
@@ -5381,7 +5444,7 @@ function topicosComQuestoes(s){ return s.topics.filter(t=>(t.questions || []).le
 ACTIONS.mixStart = ()=>{
   const c = concursoAtual(); if(!c) return;
   if(!c.subjects.some(s=>topicosComQuestoes(s).length)) return toast("Crie ou importe questões primeiro");
-  ui.mix = { step:1, subs:{}, tops:{}, qty:{}, dif:{}, timer:false, min:30 };
+  ui.mix = { step:1, subs:{}, tops:{}, qty:{}, dif:{}, niveis:[], timer:false, min:30 };
   ui.psub = null; ui.practice = null; ui.tab = "practice"; render();
 };
 ACTIONS.mixBack = ()=>{
@@ -5407,6 +5470,19 @@ ACTIONS.mixTogAll = (el)=>{
   render();
 };
 ACTIONS.mixTogDif = (el)=>{ const m = ui.mix; if(!m) return; m.dif[el.dataset.tid] = !m.dif[el.dataset.tid]; render(); };
+ACTIONS.mixTogNivel = (el)=>{
+  const m = ui.mix; if(!m) return;
+  const k = Number(el.dataset.n), set = new Set(m.niveis || []);
+  if(set.has(k)) set.delete(k); else set.add(k);
+  m.niveis = [...set]; render();
+};
+/* questões de um conteúdo que entram no misto (filtra por nível e, se pedido, só as com dificuldade) */
+function poolMixTopic(t, niveis, soDif){
+  let pool = (t.questions || []).slice();
+  if(niveis && niveis.length) pool = pool.filter(q=>niveis.includes(Number(q.peso)));
+  if(soDif){ const ids = new Set(pool.map(q=>q.id)); pool = questoesDificeis(t).filter(q=>ids.has(q.id)); }
+  return pool;
+}
 ACTIONS.mixTogTimer = ()=>{ const m = ui.mix; if(!m) return; m.timer = !m.timer; render(); };
 ACTIONS.mixQty = (el)=>{
   const m = ui.mix; if(!m) return;
@@ -5476,14 +5552,21 @@ function renderMixWizard(c){
   }
 
   /* passo 3: quantidade, dificuldade e tempo */
-  let total = 0;
+  let total = 0, algumNivel = false;
   const cards = [];
   subs.filter(s=>m.subs[s.id]).forEach(s=>topicosComQuestoes(s).forEach(t=>{
     if(!m.tops[t.id]) return;
-    const n = t.questions.length;
-    const difN = temHistoricoQ(t) ? questoesDificeis(t).length : 0;
+    if(temNivel(t)) algumNivel = true;
+    const base = poolMixTopic(t, m.niveis, false);
+    const n = base.length;
+    const baseIds = new Set(base.map(x=>x.id));
+    const difN = temHistoricoQ(t) ? questoesDificeis(t).filter(x=>baseIds.has(x.id)).length : 0;
     if(!difN) m.dif[t.id] = false;
     const pool = m.dif[t.id] ? difN : n;
+    if(!pool){
+      cards.push(`<div class="card" style="margin-bottom:10px"><b style="font-size:14px">${esc(t.name)}</b><div class="tiny muted">${esc(s.name)} · nenhuma questão nesse nível</div></div>`);
+      return;
+    }
     const q = Math.max(1, Math.min(Number(m.qty[t.id]) || Math.min(5, n), pool));
     m.qty[t.id] = q; total += q;
     cards.push(`<div class="card" style="margin-bottom:10px">
@@ -5500,7 +5583,15 @@ function renderMixWizard(c){
         </div>` : ""}
     </div>`);
   }));
-  return topo("Praticar misto", "Passo 3 de 3 · Quantidade por conteúdo e tempo.") + cards.join("") + `
+  const nivelCard = algumNivel ? `
+    <div class="card" style="margin-bottom:10px">
+      <b style="font-size:14px">🎚️ Nível das questões</b>
+      <div class="tiny muted" style="margin:2px 0 10px">Sem marcar nada, entram todas. Marcando, entram só as questões desses níveis.</div>
+      <div class="row wrap" style="gap:8px">
+        ${[1,2,3].map(k=>`<button class="btn xs ${(m.niveis || []).includes(k) ? "primary" : "ghost"}" data-act="mixTogNivel" data-n="${k}">${NIVEIS_Q[k].ico} ${NIVEIS_Q[k].nome}</button>`).join("")}
+      </div>
+    </div>` : "";
+  return topo("Praticar misto", "Passo 3 de 3 · Quantidade por conteúdo e tempo.") + cards.join("") + nivelCard + `
     <div class="card" style="margin-bottom:10px">
       <div class="item" data-act="mixTogTimer">
         <span style="font-size:18px">${marca(m.timer)}</span>
@@ -5525,7 +5616,7 @@ ACTIONS.mixGo = ()=>{
     topicosComQuestoes(s).forEach(t=>{
       if(!m.tops[t.id]) return;
       const inp = document.getElementById("mq_" + t.id);
-      const pool = m.dif[t.id] ? questoesDificeis(t) : t.questions.slice();
+      const pool = poolMixTopic(t, m.niveis, m.dif[t.id]);
       if(!pool.length) return;
       const q = Math.max(1, Math.min(Math.round(Number(inp ? inp.value : m.qty[t.id]) || 5), pool.length));
       const escolhidas = m.dif[t.id] ? pool.slice(0, q) : embaralhar(pool).slice(0, q);
