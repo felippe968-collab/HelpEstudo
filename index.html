@@ -6,6 +6,10 @@
 <meta name="theme-color" content="#070b12">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="HelpEstudo">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>HelpEstudo</title>
 <script>try{if(localStorage.getItem('helpestudo_theme')==='light')document.documentElement.setAttribute('data-theme','light');var sk=localStorage.getItem('helpestudo_skin');if(sk&&sk!=='padrao')document.documentElement.setAttribute('data-skin',sk);}catch(e){}</script>
 <style>
@@ -915,7 +919,7 @@ html[data-skin="violeta"][data-theme="light"]{
 
 /* ---------- constantes ---------- */
 const STORAGE_KEY = "helpestudo_v1";
-const APP_VERSION = "3.2";
+const APP_VERSION = "3.3";
 const DIFFS = [
   { v: 0, label: "Muito difícil" },
   { v: 3, label: "Difícil" },
@@ -7555,6 +7559,14 @@ function cloudInit(){
   render();
   cloudInit();
   setTimeout(retentarTitulosYT, 2500);
+
+  /* funcionar sem internet: o service worker (sw.js) guarda o app na primeira visita online.
+     Se o sw.js não estiver na mesma pasta, nada muda (o registro só falha em silêncio). */
+  if("serviceWorker" in navigator && /^https?:$/.test(location.protocol)){
+    window.addEventListener("load", ()=>{ navigator.serviceWorker.register("sw.js").catch(()=>{}); });
+  }
+  window.addEventListener("offline", ()=>toast("Sem internet: o app continua funcionando. Links e sincronização voltam com a conexão."));
+  window.addEventListener("online", ()=>toast("Internet de volta"));
 })();
 </script>
 </body>
