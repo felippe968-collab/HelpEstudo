@@ -746,6 +746,8 @@ html[data-skin="violeta"][data-theme="light"]{
 .myresp-t{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.45;margin:4px 0 8px}
 .myresp-in{margin:10px 0}
 .myresp-in textarea{min-height:76px;width:100%;resize:vertical}
+.lkwrap .lk .icon-btn{opacity:.2;transition:opacity .15s ease}
+.lkwrap .lk:hover .icon-btn,.lkwrap .lk .icon-btn:hover,.lkwrap .lk .icon-btn:focus-visible,.lkwrap .lk .icon-btn:active{opacity:1}
 /* mnemônicas */
 .mn{border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:10px;background:var(--card-2)}
 .mn-head{display:flex;align-items:center;gap:8px}
@@ -913,7 +915,7 @@ html[data-skin="violeta"][data-theme="light"]{
 
 /* ---------- constantes ---------- */
 const STORAGE_KEY = "helpestudo_v1";
-const APP_VERSION = "3.1";
+const APP_VERSION = "3.2";
 const DIFFS = [
   { v: 0, label: "Muito difícil" },
   { v: 3, label: "Difícil" },
@@ -2960,6 +2962,44 @@ function linkThumb(l){
   const id = youtubeId(l.url);
   return id ? "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg" : "";
 }
+/* título original do vídeo (oEmbed do YouTube; se falhar, tenta o noembed) */
+async function tituloYouTube(url){
+  const id = youtubeId(url); if(!id) return null;
+  const canon = "https://www.youtube.com/watch?v=" + id;
+  const fontes = ["https://www.youtube.com/oembed?format=json&url=", "https://noembed.com/embed?url="];
+  for(const base of fontes){
+    try{
+      const ctrl = new AbortController();
+      const to = setTimeout(()=>ctrl.abort(), 8000);
+      const r = await fetch(base + encodeURIComponent(canon), { signal: ctrl.signal });
+      clearTimeout(to);
+      if(!r.ok) continue;
+      const j = await r.json();
+      const tit = String(j && j.title || "").trim();
+      if(tit) return tit.slice(0, 120);
+    }catch(e){}
+  }
+  return null;
+}
+async function preencherTituloYT(tid, lid, silencioso){
+  const f = findTopicById(tid); if(!f) return;
+  const l = (f.topic.links || []).find(x=>x.id === lid);
+  if(!l || l.title) return;
+  const tit = await tituloYouTube(l.url);
+  const f2 = findTopicById(tid);
+  const l2 = f2 && (f2.topic.links || []).find(x=>x.id === lid);
+  if(!l2 || l2.title) return;                 // mudou ou foi apagado nesse meio tempo
+  if(tit){ l2.title = tit; saveDB(); render(); if(!silencioso) toast("Título preenchido"); }
+  else if(!silencioso) toast("Não consegui buscar o título agora. Você pode escrevê-lo.");
+}
+/* ao abrir o app: tenta de novo os vídeos que ficaram sem título (ex.: sem internet na hora) */
+function retentarTitulosYT(){
+  if(!db || !db.concursos || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
+  let n = 0;
+  db.concursos.forEach(c=>c.subjects.forEach(sb=>sb.topics.forEach(tp=>(tp.links || []).forEach(l=>{
+    if(!l.title && youtubeId(l.url) && n < 8){ n++; preencherTituloYT(tp.id, l.id, true); }
+  }))));
+}
 function linkHost(url){ try{ return new URL(url).hostname.replace(/^www\./,""); }catch(e){ return url; } }
 const LINK_VIEWS = {
   lista:     { ico:"☰",  nome:"Lista" },
@@ -3064,17 +3104,23 @@ function linkModal(t, l){
         <input type="file" accept="image/*" data-act-change="linkImgFile" style="display:none">
       </label>
       <div class="imgprev" id="lkPrev">${linkPreviewHtml(img)}</div>
-      <div class="hint">Em links do YouTube, se você não colocar imagem, uso a capa do vídeo.</div>
+      <div class="hint">Em links do YouTube, se você não colocar imagem, uso a capa do vídeo. Se deixar o título em branco, uso o título original do vídeo.</div>
     </div>
   `, "Salvar", (vals)=>{
     const url = normUrl(vals.url);
     if(!url) return toast("Cole um link válido (começando com http ou https)") || false;
     const image = vals.imageData ? String(vals.imageData) : normImg(vals.imageUrl);
-    const title = String(vals.title||"").trim().slice(0,120) || linkHost(url);
+    const digitado = String(vals.title||"").trim().slice(0,120);
+    const ehYT = !!youtubeId(url);
+    const title = digitado || (ehYT ? "" : linkHost(url));   // vídeo do YouTube sem título: busco o original
     t.links = t.links || [];
+    let alvo = l;
     if(l){ l.title = title; l.url = url; l.image = image; }
-    else t.links.unshift({ id: uid(), title, url, image });
-    saveDB(); render(); toast(l ? "Link atualizado" : "Link adicionado");
+    else { alvo = { id: uid(), title, url, image }; t.links.unshift(alvo); }
+    saveDB(); render();
+    const msg = l ? "Link atualizado" : "Link adicionado";
+    if(!digitado && ehYT){ toast(msg + " · buscando o título…"); preencherTituloYT(t.id, alvo.id, false); }
+    else toast(msg);
     return true;
   });
 }
@@ -7508,6 +7554,7 @@ function cloudInit(){
   bindOnboarding();
   render();
   cloudInit();
+  setTimeout(retentarTitulosYT, 2500);
 })();
 </script>
 </body>
