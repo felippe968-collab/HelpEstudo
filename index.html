@@ -752,6 +752,24 @@ html[data-skin="violeta"][data-theme="light"]{
 .myresp-in textarea{min-height:76px;width:100%;resize:vertical}
 .lkwrap .lk .icon-btn{opacity:.2;transition:opacity .15s ease}
 .lkwrap .lk:hover .icon-btn,.lkwrap .lk .icon-btn:hover,.lkwrap .lk .icon-btn:focus-visible,.lkwrap .lk .icon-btn:active{opacity:1}
+/* ---------- celular: nada de título espremido ---------- */
+.brand-txt b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:520px){
+  /* conteúdo: 1ª linha = marcar + título + setas; 2ª linha = selos e botões (à direita) */
+  .topic-row{flex-wrap:wrap;row-gap:8px}
+  .topic-row .txt{flex:1 1 0;min-width:0}
+  .topic-row .txt b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .topic-row .mvcol{order:3}
+  .topic-row .right{order:4;flex:1 1 100%;justify-content:flex-end;flex-wrap:wrap}
+}
+@media (max-width:400px){
+  /* topo: o status vira só a bolinha (verde/vermelha) para o nome do app caber */
+  .conn span{display:none}
+  .conn{padding:0 9px;gap:0}
+  .conn i{width:10px;height:10px}
+  .brand-txt b .ver{font-size:12px;margin-left:3px}
+  .brand-txt span{max-width:96px}
+}
 /* mnemônicas */
 .mn{border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:10px;background:var(--card-2)}
 .mn-head{display:flex;align-items:center;gap:8px}
@@ -919,7 +937,7 @@ html[data-skin="violeta"][data-theme="light"]{
 
 /* ---------- constantes ---------- */
 const STORAGE_KEY = "helpestudo_v1";
-const APP_VERSION = "3.3";
+const APP_VERSION = "3.5";
 const DIFFS = [
   { v: 0, label: "Muito difícil" },
   { v: 3, label: "Difícil" },
@@ -1398,6 +1416,7 @@ function renderTopbar(){
     cb.innerHTML = "<i></i><span>" + (on ? "Conectado" : "Não conectado") + "</span>";
     if(on) cb.removeAttribute("data-act"); else cb.setAttribute("data-act", "cloudLogin");
     cb.title = on ? "Conta conectada" : "Toque para entrar na sua conta";
+    cb.setAttribute("aria-label", on ? "Conectado" : "Não conectado");
   }
   const av = document.getElementById("topAvatar");
   av.classList.toggle("on", on); av.classList.toggle("off", !on);
@@ -1742,7 +1761,7 @@ function viewSubject(c){
         if((t.links||[]).length) extras.push("🔗 "+t.links.length);
         if((t.pdfs||[]).length) extras.push("📕 "+t.pdfs.length);
         if((t.notes||"").trim()) extras.push("🗒️");
-        return `<div class="item ${t.done?"done":""}">
+        return `<div class="item topic-row ${t.done?"done":""}">
           <button class="check ${t.done?"on":""}" data-act="toggleTopic" data-sid="${s.id}" data-tid="${t.id}">✓</button>
           <button class="txt" style="background:none;text-align:left;padding:0" data-act="openTopic" data-sid="${s.id}" data-tid="${t.id}">
             <b>${esc(t.name)}</b>
@@ -1877,7 +1896,11 @@ function viewTopic(c){
       <button class="btn xs ghost" data-act="renameTopic" data-sid="${s.id}" data-tid="${t.id}" title="Editar nome do conteúdo">✏️</button>
       <button class="btn xs ghost" data-act="delTopic" data-sid="${s.id}" data-tid="${t.id}">🗑️</button>
     </div>
-    <p class="tiny muted" style="margin:-6px 0 12px">${esc(s.name)}</p>
+    <div class="row" style="margin:-6px 0 12px;align-items:center;gap:8px">
+      <span class="tiny muted">${esc(s.name)}</span>
+      <span class="sp grow"></span>
+      <button class="btn xs" data-act="aulaIA" data-tid="${t.id}">🤖 Aula IA</button>
+    </div>
 
     <div class="card">
       <div class="card-title"><h3>🔗 Links e vídeos</h3><span class="sp"></span>
@@ -2700,6 +2723,47 @@ ACTIONS.buscaLimpar = ()=>{
   ui.buscaMat = "";
   const i = document.getElementById("buscaMat"); if(i){ i.value = ""; i.focus(); }
   aplicarBuscaMat();
+};
+
+/* 🤖 Aula IA: prompt pronto para aprender o conteúdo com uma inteligência artificial */
+const TEXTO_TDAH = "Obs.: Eu sou portador de TDAH - transtorno de déficit de atenção e hiperatividade, portanto peço que sabendo dessa informação leve em consideração minha dificuldade em concentração e use metodologia adaptável ao meu caso para eu poder ter um melhor aprendizado.";
+function promptAulaIA(o){
+  let txt = "Estou estudando " + o.tema +
+    (o.prova ? ", para a prova " + o.prova : "") +
+    (o.banca ? " pela banca " + o.banca : "") +
+    ", gostaria que você me desse uma aula sobre esse assunto, mas por favor use linguagem simples, se puder colocar imagens, e depois faça de 0 - 3 exercícios de fixação. " +
+    "Me ensine tudo que julgar necessário para a prova, não oculte nada. Peço também que comece com conteúdo fácil e pode ir aprofundando um pouco mais.";
+  if(o.tdah) txt += "\n\n" + TEXTO_TDAH;
+  return txt;
+}
+ACTIONS.aulaIA = (el)=>{
+  const f = findTopicById(el.dataset.tid); if(!f) return;
+  const t = f.topic, c = f.concurso;
+  showModal("🤖 Aula IA", `
+    <p class="small muted" style="margin-bottom:12px">Copie o prompt e cole na sua inteligência artificial para aprender essa aula.</p>
+    <div class="field"><label for="aiaProva">Prova</label>
+      <input id="aiaProva" name="prova" class="input" type="text" maxlength="140" value="${esc(c.prova || c.name || "")}" placeholder="Ex: Escrevente do TJ-SP"></div>
+    <div class="field"><label for="aiaBanca">Banca</label>
+      <input id="aiaBanca" name="banca" class="input" type="text" maxlength="60" value="${esc(c.banca || "")}" placeholder="Ex: Vunesp"></div>
+    <label class="row" style="gap:10px;margin:4px 0 12px"><input id="aiaTdah" name="tdah" type="checkbox" value="1" ${db.profile.tdah ? "checked" : ""}> <b>TENHO TDAH</b></label>
+    <div class="field"><label for="aiaTexto">Prompt</label>
+      <textarea id="aiaTexto" class="input" readonly style="min-height:170px;font-size:12px"></textarea></div>
+  `, "📋 Copiar prompt", (vals)=>{
+    const o = { tema: t.name, prova: String(vals.prova || "").trim(), banca: String(vals.banca || "").trim(), tdah: !!vals.tdah };
+    c.prova = o.prova; c.banca = o.banca; db.profile.tdah = o.tdah;
+    saveDB();
+    copiarTexto(promptAulaIA(o), ()=> toast("Prompt copiado. Cole na sua IA."));
+    return true;
+  }, { after: ()=>{
+    const g = id=>document.getElementById(id);
+    const ler = ()=>({ tema: t.name, prova: g("aiaProva").value.trim(), banca: g("aiaBanca").value.trim(), tdah: g("aiaTdah").checked });
+    const atualizar = ()=>{ g("aiaTexto").value = promptAulaIA(ler()); };
+    /* o que você escreve vira o padrão das próximas aulas */
+    const guardar = ()=>{ const o = ler(); c.prova = o.prova; c.banca = o.banca; db.profile.tdah = o.tdah; saveDB(); };
+    ["aiaProva","aiaBanca"].forEach(id=>{ g(id).addEventListener("input", atualizar); g(id).addEventListener("change", guardar); });
+    g("aiaTdah").addEventListener("change", ()=>{ atualizar(); guardar(); });
+    atualizar();
+  }});
 };
 
 /* escolha da visualização de "Links e vídeos": vale para todos os conteúdos e fica salva */
