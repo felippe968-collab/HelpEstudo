@@ -770,6 +770,11 @@ html[data-skin="violeta"][data-theme="light"]{
   .brand-txt b .ver{font-size:12px;margin-left:3px}
   .brand-txt span{max-width:96px}
 }
+.mn-line{display:flex;align-items:center;gap:10px}
+.mn-mask{flex:1;min-width:40px;height:14px;border-radius:7px;background:repeating-linear-gradient(135deg,var(--line-2) 0 6px,var(--line) 6px 12px)}
+.mn-res{font-weight:800;font-size:13px;margin-top:6px;display:inline-block}
+.mn-res.ok{color:var(--green)}
+.mn-res.bad{color:#ef4444}
 /* mnemônicas */
 .mn{border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:10px;background:var(--card-2)}
 .mn-head{display:flex;align-items:center;gap:8px}
@@ -937,7 +942,7 @@ html[data-skin="violeta"][data-theme="light"]{
 
 /* ---------- constantes ---------- */
 const STORAGE_KEY = "helpestudo_v1";
-const APP_VERSION = "3.5";
+const APP_VERSION = "3.7";
 const DIFFS = [
   { v: 0, label: "Muito difícil" },
   { v: 3, label: "Difícil" },
@@ -2421,6 +2426,7 @@ function renderSetupPratica(t, p){
 function renderRunner(c){
   const p = ui.practice;
   if(p.type === "mix") return renderMixRunner(c);
+  if(p.type === "mnemo") return renderMnemoRunner(c);
   const found = findTopicById(p.tid);
   if(!found){ ui.practice = null; return viewPractice(c); }
   const t = found.topic;
@@ -2537,6 +2543,7 @@ function renderRunner(c){
         <button class="btn xs ghost" data-act="finishPractice">Finalizar</button>
       </div>
       <div class="practice-stage">
+        ${acaoTopoQ(respondida, i + 1 >= items.length)}
         <div class="eyebrow">${esc(t.name)}</div>
         <div class="qmeta"><span>✔ ${p.hits}</span><span>✖ ${p.misses}</span><span style="margin-left:auto">${statsChip(q)}</span></div>
         <div class="qtext">${esc(q.text)}</div>
@@ -2764,6 +2771,128 @@ ACTIONS.aulaIA = (el)=>{
     g("aiaTdah").addEventListener("change", ()=>{ atualizar(); guardar(); });
     atualizar();
   }});
+};
+
+/* ---------- prática das mnemônicas: letra à mostra, significado escondido ---------- */
+function mnemoPraticaLinhas(t){
+  const out = [];
+  (t.mnemos || []).forEach(m=>(m.itens || []).forEach((it, i)=>{
+    if(String(it.texto || "").trim()) out.push({ m, i, it, key: m.id + ":" + i });
+  }));
+  return out;
+}
+function renderMnemoRunner(c){
+  const p = ui.practice;
+  const f = findTopicById(p.tid);
+  if(!f){ ui.practice = null; return viewPractice(c); }
+  const t = f.topic;
+  const linhas = mnemoPraticaLinhas(t);
+  const total = linhas.length;
+  const feitas = linhas.filter(l=>p.res[l.key]).length;
+  if(p.summary) return renderMnemoResumo(t, p, linhas);
+
+  const grupos = [];
+  linhas.forEach(l=>{ let g = grupos.find(x=>x.m.id === l.m.id); if(!g){ g = { m:l.m, rows:[] }; grupos.push(g); } g.rows.push(l); });
+  const blocos = grupos.map(g=>`
+    <div class="mn">
+      <div class="mn-head"><span class="mn-sigla">${esc(g.m.sigla)}</span>${g.m.titulo ? `<span class="mn-tit">${esc(g.m.titulo)}</span>` : ""}</div>
+      <div class="mn-rows">
+        ${g.rows.map(l=>{
+          const rev = !!p.rev[l.key], res = p.res[l.key];
+          let corpo;
+          if(!rev){
+            corpo = `<div class="mn-line"><span class="mn-mask" aria-label="Significado escondido"></span>
+              <button class="btn xs" data-act="mnReveal" data-k="${l.key}">👁️ Revelar</button></div>`;
+          }else if(!res){
+            corpo = `<div>${esc(l.it.texto)}</div>
+              <div class="row wrap" style="gap:8px;margin-top:8px">
+                <button class="btn xs" style="border-color:#22c55e;color:#22c55e" data-act="mnGrade" data-k="${l.key}" data-v="1">✔ Acertei? +1 ponto</button>
+                <button class="btn xs" style="border-color:#ef4444;color:#ef4444" data-act="mnGrade" data-k="${l.key}" data-v="-1">✖ Errei? −1 ponto</button>
+              </div>`;
+          }else{
+            corpo = `<div>${esc(l.it.texto)}</div>
+              <span class="mn-res ${res > 0 ? "ok" : "bad"}">${res > 0 ? "✔ +1 ponto" : "✖ −1 ponto"}</span>`;
+          }
+          return `<div class="mn-row"><span class="mn-l">${esc(l.it.letra)}</span><div class="mn-t">${corpo}</div></div>`;
+        }).join("")}
+      </div>
+    </div>`).join("");
+  return `
+    <div class="page-head">
+      <button class="back" data-act="mnSair">‹</button>
+      <h2>Mnemônicas</h2>
+      <span class="sp grow"></span>
+      <span class="badge">⭐ ${p.pontos} pts</span>
+      <span class="badge">${feitas}/${total}</span>
+    </div>
+    <p class="muted small" style="margin-bottom:6px">${esc(t.name)} · revele o significado de cada letra e marque se acertou (+1) ou errou (−1).</p>
+    ${blocos}
+    ${feitas >= total
+      ? `<button class="btn primary block" style="margin-top:14px" data-act="mnFim">🏁 Finalizar</button>`
+      : `<button class="btn block is-off" style="margin-top:14px" disabled>Finalizar (faltam ${total - feitas})</button>`}`;
+}
+function renderMnemoResumo(t, p, linhas){
+  const total = linhas.length;
+  const pct = total ? Math.round(p.hits * 100 / total) : 0;
+  const cons = conselhoNota(pct);
+  const porM = {};
+  linhas.forEach(l=>{ const r = porM[l.m.id] = porM[l.m.id] || { m:l.m, h:0, e:0 }; if(p.res[l.key] > 0) r.h++; else r.e++; });
+  const lista = Object.keys(porM).map(id=>{
+    const r = porM[id];
+    return `<div class="item"><span class="txt"><b>${esc(r.m.sigla)}</b>${r.m.titulo ? `<span>${esc(r.m.titulo)}</span>` : ""}</span>
+      <span class="right"><span class="tiny" style="color:var(--green)">✔ ${r.h}</span> <span class="tiny" style="color:#ef4444">✖ ${r.e}</span> <span class="tiny muted">${r.h - r.e >= 0 ? "+" : ""}${r.h - r.e} pts</span></span></div>`;
+  }).join("");
+  return `
+    <div class="page-head"><button class="back" data-act="mnSair">‹</button><h2>Resultado</h2></div>
+    <div class="practice-stage" style="text-align:center">
+      <div class="eyebrow">Mnemônicas · ${esc(t.name)}</div>
+      <div style="font-size:44px;font-weight:800;letter-spacing:-1px;margin:6px 0">${p.pontos}<span style="color:var(--muted);font-size:20px"> pts</span></div>
+      <div class="small muted">${p.hits} acerto${p.hits === 1 ? "" : "s"} · ${p.misses} erro${p.misses === 1 ? "" : "s"} · ${pct}% de acerto</div>
+    </div>
+    <div class="resumo ${cons.cor}"><b>${cons.titulo}</b><span>${cons.txt}</span></div>
+    <div class="list" style="margin-top:12px">${lista}</div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn primary grow" data-act="mnOutra" data-tid="${t.id}">🔁 Praticar de novo</button>
+      <button class="btn grow" data-act="mnSair">Voltar ao conteúdo</button>
+    </div>`;
+}
+function iniciarPraticaMnemo(tid){
+  const f = findTopicById(tid); if(!f) return;
+  if(!mnemoPraticaLinhas(f.topic).length) return toast("Escreva o significado das letras para praticar");
+  ui.cid = f.concurso.id; ui.sid = f.subject.id; ui.tid = tid;
+  ui.practice = { type:"mnemo", tid, rev:{}, res:{}, pontos:0, hits:0, misses:0, summary:false, setup:false, answered:null };
+  ui.tab = "practice"; ui.sel = null;
+  window.scrollTo(0, 0);
+  render();
+}
+ACTIONS.mnPraticar = (el)=>{ iniciarPraticaMnemo(el.dataset.tid); };
+ACTIONS.mnOutra = (el)=>{ ui.practice = null; iniciarPraticaMnemo(el.dataset.tid); };
+ACTIONS.mnReveal = (el)=>{ const p = ui.practice; if(!p || p.type !== "mnemo") return; p.rev[el.dataset.k] = true; render(); };
+ACTIONS.mnGrade = (el)=>{
+  const p = ui.practice; if(!p || p.type !== "mnemo") return;
+  const k = el.dataset.k;
+  if(!p.rev[k] || p.res[k]) return;
+  const v = Number(el.dataset.v) === 1 ? 1 : -1;
+  p.res[k] = v; p.pontos += v;
+  if(v > 0) p.hits++; else p.misses++;
+  render();
+};
+ACTIONS.mnFim = ()=>{
+  const p = ui.practice; if(!p || p.type !== "mnemo") return;
+  const f = findTopicById(p.tid); if(!f) return;
+  const linhas = mnemoPraticaLinhas(f.topic);
+  if(linhas.some(l=>!p.res[l.key])) return toast("Responda todas as letras para finalizar");
+  p.summary = true;
+  f.topic.lastDone = todayISO();
+  registrarHistorico("🧠", "Praticou mnemônicas: " + p.pontos + " pts (" + p.hits + "/" + linhas.length + ")", f.topic.id);
+  saveDB(); render();
+};
+ACTIONS.mnSair = ()=>{
+  const p = ui.practice;
+  const f = p && findTopicById(p.tid);
+  ui.practice = null;
+  if(f){ ui.cid = f.concurso.id; ui.sid = f.subject.id; ui.tid = f.topic.id; ui.tab = "topic"; }
+  render();
 };
 
 /* escolha da visualização de "Links e vídeos": vale para todos os conteúdos e fica salva */
@@ -3314,6 +3443,7 @@ function mnemoCardHtml(t){
         <button class="btn xs ghost" data-act="mnIA" data-tid="${t.id}">🤖 IA</button>
         <button class="btn xs" data-act="mnNew" data-tid="${t.id}">+ Mnemônica</button>
       </div>
+      ${mnemoPraticaLinhas(t).length ? `<button class="btn sm block" data-act="mnPraticar" data-tid="${t.id}">▶️ Praticar</button>` : ""}
       ${blocos || '<div class="empty"><b>Nenhuma mnemônica ainda</b>Crie uma sigla (ex: NIR) e diga o que cada letra lembra. Ou peça para a IA.</div>'}
     </div>`;
 }
@@ -5357,10 +5487,10 @@ function resetRodada(p){
 }
 
 /* --- bloqueio: enquanto resolve questões, qualquer outro botão pergunta antes --- */
-const ACOES_LIVRES = new Set(["answerQuestion","nextQuestion","finishPractice","mixFinish","mixEnd","toggleTheme","speak","toggleNote","pedirIA"]);
+const ACOES_LIVRES = new Set(["answerQuestion","nextQuestion","finishPractice","mixFinish","mixEnd","toggleTheme","speak","toggleNote","pedirIA","skipQuestion","mnReveal","mnGrade","mnFim"]);
 function praticaAtiva(){
   const p = ui.practice;
-  return !!(p && (p.type === "quiz" || p.type === "mix") && !p.setup && !p.summary);
+  return !!(p && (p.type === "quiz" || p.type === "mix" || p.type === "mnemo") && !p.setup && !p.summary);
 }
 function sairDaPratica(){
   const p = ui.practice; if(!p) return;
@@ -5370,6 +5500,9 @@ function sairDaPratica(){
       salvarProgresso(f.topic, p);
       ui.cid = f.concurso.id; ui.sid = f.subject.id; ui.tid = f.topic.id; ui.tab = "topic";
     }
+  }else if(p.type === "mnemo"){
+    const f = findTopicById(p.tid);
+    if(f){ ui.cid = f.concurso.id; ui.sid = f.subject.id; ui.tid = f.topic.id; ui.tab = "topic"; }
   }else{
     ui.tab = "practice";
   }
@@ -5419,6 +5552,33 @@ ACTIONS.pedirIA = ()=>{
   exemploBox("🤖 Pedir explicação para IA", promptExplicacao(q, p.answered),
     "Copie o prompt e cole na sua IA. A alternativa que você marcou já está indicada.",
     "📋 Copiar prompt", "Prompt copiado. Cole na sua IA.");
+};
+
+/* --- botão discreto no topo da questão: Pular (antes de responder) / Próxima (depois) --- */
+function acaoTopoQ(respondida, ultima){
+  return `<div class="row" style="justify-content:flex-end;margin:-4px 0 8px">` + (respondida
+    ? `<button class="btn xs ghost" data-act="nextQuestion">${ultima ? "Ver resultado" : "Próxima ›"}</button>`
+    : `<button class="btn xs ghost" data-act="skipQuestion" title="Pular a questão (conta como erro)">⏭️ Pular</button>`) + `</div>`;
+}
+/* pular conta como resposta incorreta e já vai para a próxima */
+ACTIONS.skipQuestion = ()=>{
+  const p = ui.practice; if(!p) return;
+  if(p.answered !== null && p.answered !== undefined) return;
+  if(p.expired) return;
+  const q = questaoAtual(p); if(!q) return;
+  p.misses++;
+  registrarResposta(q, false);
+  if(p.type === "mix"){
+    const item = p.items[p.index];
+    if(item){
+      p.porTopico = p.porTopico || {};
+      const r = p.porTopico[item.tid] = p.porTopico[item.tid] || { h:0, m:0 };
+      r.m++;
+    }
+  }
+  saveDB();
+  toast("Pulada · conta como erro");
+  ACTIONS.nextQuestion();
 };
 
 /* --- anotação por questão --- */
@@ -5835,6 +5995,7 @@ function renderMixRunner(c){
   const acertou = respondida && Number(p.answered) === Number(q.correct);
   return cab + `
     <div class="practice-stage">
+      ${acaoTopoQ(respondida, p.index + 1 >= p.items.length)}
       <div class="eyebrow">${esc(f.subject.name)} · ${esc(f.topic.name)}</div>
       <div class="qmeta"><span>✔ ${p.hits}</span><span>✖ ${p.misses}</span><span style="margin-left:auto">${statsChip(q)}</span></div>
       <div class="qtext">${esc(q.text)}</div>
