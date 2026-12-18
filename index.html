@@ -775,6 +775,10 @@ html[data-skin="violeta"][data-theme="light"]{
 .mn-res{font-weight:800;font-size:13px;margin-top:6px;display:inline-block}
 .mn-res.ok{color:var(--green)}
 .mn-res.bad{color:#ef4444}
+.impmsg{margin-top:8px;border-radius:10px;padding:10px;font-size:12px;line-height:1.45}
+.impmsg.ok{border:1px solid #22c55e;background:rgba(34,197,94,.1)}
+.impmsg.erro{border:1px solid #ef4444;background:rgba(239,68,68,.1)}
+.impmsg pre{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:'Courier New',monospace;font-size:11px}
 /* mnemônicas */
 .mn{border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:10px;background:var(--card-2)}
 .mn-head{display:flex;align-items:center;gap:8px}
@@ -942,7 +946,7 @@ html[data-skin="violeta"][data-theme="light"]{
 
 /* ---------- constantes ---------- */
 const STORAGE_KEY = "helpestudo_v1";
-const APP_VERSION = "3.7";
+const APP_VERSION = "4.1";
 const DIFFS = [
   { v: 0, label: "Muito difícil" },
   { v: 3, label: "Difícil" },
@@ -1596,7 +1600,8 @@ function viewHome(c){
       <div class="hero-date">${c.examDate ? "Prova em " + dateBR(c.examDate) : "Sem data definida"}</div>
     </div>
 
-    <div class="card">
+    ${homeCardModo() === "aulas" ? aulasCardHtml(c) : `<div class="card">
+      ${homeCardSwitchHtml("horas")}
       <div class="card-title"><h3>⏱️ Horas de estudo</h3><span class="sp"></span>
         <button class="btn xs ghost" data-act="editMeta" data-cid="${c.id}" title="Editar tempo necessário" aria-label="Editar tempo necessário">✏️</button>
         <button class="btn xs" data-act="openHours" data-cid="${c.id}">+ Registrar</button>
@@ -1614,7 +1619,7 @@ function viewHome(c){
       </div>
       <div class="callout">${perDayTxt}</div>
       ${planoHtml(c)}
-    </div>
+    </div>`}
 
     ${rotCard}
 
@@ -2910,7 +2915,7 @@ ACTIONS.dupTopic = async (el)=>{
   const base = t.name + " (cópia)";
   let nome = base, n = 2;
   while(s.topics.some(x=>norm(x.name) === norm(nome))) nome = base + " " + n++;
-  c.id = uid(); c.name = nome; c.done = false;
+  c.id = uid(); c.name = nome; c.done = false; c.doneAt = "";
   c.lastDone = ""; c.lastVisit = "";
   c.praticas = {}; c.revisoes = [];
   c.definitions = (c.definitions || []).map(x=>Object.assign(x, { id: uid() }));
@@ -3782,6 +3787,152 @@ function planoHtml(c){
   </div>`;
 }
 
+/* ==================================================================
+   CARD "AULAS + TEMPO RESTANTE" (alternativa ao card de horas, na tela Início)
+   ================================================================== */
+/* padrão: Aulas + tempo restante; só vira "horas" se a pessoa escolheu isso */
+function homeCardModo(){ return (db && db.profile && db.profile.homeCard === "horas") ? "horas" : "aulas"; }
+function homeCardSwitchHtml(atual){
+  const op = (k, rot)=>`<button type="button" class="${k === atual ? "on" : ""}" data-act="homeCard" data-v="${k}" aria-pressed="${k === atual}">${rot}</button>`;
+  return `<div class="lkmodes" role="group" aria-label="Qual card mostrar">${op("aulas", "📚 Aulas + tempo restante")}${op("horas", "⏱️ Horas de estudo")}</div>`;
+}
+/* cada conteúdo é uma aula; soma todas as matérias, uma por uma */
+function aulasPlano(c){
+  let total = 0, feitas = 0;
+  const por = c.subjects.map(sb=>{
+    const t = sb.topics.length, d = sb.topics.filter(x=>x.done).length;
+    total += t; feitas += d;
+    return { s: sb, t, d };
+  });
+  const z = Number(c.dailyLessons) || 0;
+  const dias = stats(c).days;                         // dias até a prova (null = sem data)
+  const rest = total - feitas;
+  const base = { total, feitas, rest, z, por, dias };
+  if(!total) return Object.assign(base, { vazio:true });
+  if(!z) return Object.assign(base, { set:false });
+  if(rest <= 0) return Object.assign(base, { set:true, concluido:true });
+  const need = Math.ceil(rest / z);
+  const fim = new Date(); fim.setHours(0,0,0,0); fim.setDate(fim.getDate() + need);
+  const fimISO = fim.getFullYear() + "-" + pad(fim.getMonth() + 1) + "-" + pad(fim.getDate());
+  let nivel = "n", margem = null, minPorDia = null;
+  if(dias != null && dias >= 0){
+    margem = dias - need;                              // dias livres (+) ou faltantes (−)
+    /* vermelho: faltam dias · amarelo: sobra pouco (até 20 dias) · verde: mais de 20 dias de folga */
+    nivel = margem < 0 ? "r" : margem <= 20 ? "y" : "g";
+    minPorDia = Math.ceil(rest / Math.max(1, dias));
+  }
+  return Object.assign(base, { set:true, need, fimISO, nivel, margem, minPorDia });
+}
+function aulasCardHtml(c){
+  const p = aulasPlano(c);
+  const aulas = n => plural(n, "aula", "aulas");
+  const cab = `<div class="card">
+      ${homeCardSwitchHtml("aulas")}
+      <div class="card-title"><h3>📚 Aulas + tempo restante</h3><span class="sp"></span>
+        <button class="btn xs ghost" data-act="setLessons" data-cid="${c.id}" title="Alterar aulas por dia" aria-label="Alterar aulas por dia">✏️</button>
+      </div>`;
+  if(p.vazio){
+    return cab + `<div class="empty"><b>Nenhum conteúdo ainda</b>Crie matérias e conteúdos para eu calcular as aulas e o tempo que faltam.</div></div>`;
+  }
+  const pct = p.total ? Math.round(p.feitas * 100 / p.total) : 0;
+  const grade = `
+      <div class="hours-grid">
+        <div class="stat"><div class="k">Aulas (total)</div><div class="v">${p.total}</div></div>
+        <div class="stat"><div class="k">Concluídas</div><div class="v">${p.feitas}</div></div>
+        <div class="stat"><div class="k">Restantes</div><div class="v">${p.rest}</div></div>
+        <div class="stat"><div class="k">Por dia</div><div class="v">${p.z ? p.z + (p.z === 1 ? " aula" : " aulas") : "—"}</div></div>
+      </div>
+      <div class="progress"><i style="width:${pct}%"></i></div>
+      <div class="progress-label"><span>${pct}% das aulas concluídas</span><span>${p.feitas}/${p.total} aulas</span></div>`;
+  const detalhes = `
+      <details style="margin-top:10px"><summary class="tiny muted" style="cursor:pointer">Ver por matéria</summary>
+        ${p.por.map(x=>`<div class="row" style="gap:8px;padding:6px 0;align-items:center">
+          <span class="dot" style="background:${x.s.color}"></span><span style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(x.s.name)}</span>
+          <span class="tiny muted">${x.d}/${x.t}</span></div>`).join("")}
+      </details>`;
+  if(!p.set){
+    return cab + grade + `
+      <div class="plan">
+        <div class="plan-t">Quantas aulas por dia você vai estudar?</div>
+        <div class="plan-d muted">Defina e eu calculo em quantos dias você termina e se dá tempo até a prova.</div>
+        <button class="btn sm block" style="margin-top:10px" data-act="setLessons" data-cid="${c.id}">Definir aulas por dia</button>
+      </div>` + detalhes + `</div>`;
+  }
+  if(p.concluido){
+    return cab + grade + `
+      <div class="plan g">
+        <div class="plan-top"><span class="pill">🟢 Concluído</span></div>
+        <div class="plan-t">Você concluiu todas as <b>${p.total}</b> aulas. 🎉</div>
+      </div>` + detalhes + `</div>`;
+  }
+  const fimBR = dateBR(p.fimISO);
+  const ritmo = `Estudando <b>${aulas(p.z)}</b> por dia você termina em <b>${plural(p.need, "dia", "dias")}</b> (${fimBR}).`;
+  let pill = "Defina a data da prova", prova = "Cadastre a data da prova para ver quantos dias livres sobram.";
+  if(p.dias != null && p.dias < 0){ pill = "Prova já realizada"; prova = "A data da prova já passou."; }
+  else if(p.nivel === "g"){ pill = "🟢 Tempo de sobra";  prova = `Faltam ${plural(p.dias, "dia", "dias")} para a prova: você ficará com <b>${plural(p.margem, "dia livre", "dias livres")}</b>.`; }
+  else if(p.nivel === "y"){ pill = "🟡 Sobra pouco tempo"; prova = p.margem === 0
+      ? `Faltam ${plural(p.dias, "dia", "dias")} para a prova: você termina <b>no dia da prova</b>. Não pode faltar nenhum dia.`
+      : `Faltam ${plural(p.dias, "dia", "dias")} para a prova: você ficará com só <b>${plural(p.margem, "dia livre", "dias livres")}</b>.`; }
+  else if(p.nivel === "r"){ pill = "🔴 Tempo curto"; prova = `Faltam ${plural(p.dias, "dia", "dias")} para a prova: vão <b>faltar ${plural(-p.margem, "dia", "dias")}</b>. Para dar tempo, estude pelo menos <b>${aulas(p.minPorDia)} por dia</b>.`; }
+  return cab + grade + `
+      <div class="plan ${p.nivel === "n" ? "" : p.nivel}">
+        <div class="plan-top"><span class="pill">${pill}</span></div>
+        <div class="plan-t">Você concluiu <b>${p.feitas} de ${p.total}</b> aulas.</div>
+        <div class="plan-d">${ritmo}</div>
+        <div class="plan-d muted">${prova}</div>
+        <button class="btn xs" style="margin-top:10px" data-act="setLessons" data-cid="${c.id}">Alterar aulas por dia</button>
+      </div>` + detalhes + `</div>`;
+}
+/* quantas aulas a pessoa costuma concluir por dia de estudo (últimos 30 dias; se não houver, todo o histórico) */
+function habitoAulas(c){
+  const lim = new Date(); lim.setHours(0,0,0,0); lim.setDate(lim.getDate() - 29);
+  const limISO = lim.getFullYear() + "-" + pad(lim.getMonth() + 1) + "-" + pad(lim.getDate());
+  const todas = [];
+  c.subjects.forEach(sb=>sb.topics.forEach(t=>{
+    if(!t.done) return;
+    const d = t.doneAt || t.lastDone;            // aulas antigas, sem "doneAt", usam a última data de estudo
+    if(d) todas.push(String(d).slice(0, 10));
+  }));
+  const recentes = todas.filter(d=>d >= limISO);
+  const usadas = recentes.length ? recentes : todas;
+  if(!usadas.length) return null;
+  const dias = new Set(usadas).size;
+  return { total: usadas.length, dias, media: Math.round(usadas.length / dias * 10) / 10, recente: recentes.length > 0 };
+}
+ACTIONS.usarHabito = (el)=>{ const i = document.getElementById("dlIn"); if(i){ i.value = el.dataset.v; i.focus(); } };
+ACTIONS.homeCard = (el)=>{
+  const v = el.dataset.v === "aulas" ? "aulas" : "horas";
+  db.profile.homeCard = v;        // fica salvo: o último escolhido
+  saveDB(); render();
+};
+ACTIONS.setLessons = (el)=>{
+  const c = db.concursos.find(x=>x.id === (el.dataset.cid || ui.cid)) || concursoAtual();
+  if(!c) return toast("Crie um concurso primeiro");
+  const h = habitoAulas(c);
+  const fmtN = n => String(n).replace(".", ",");
+  const dica = h
+    ? `<div class="info-box" style="margin-bottom:12px">💡 Você tem o costume de estudar <b>${fmtN(h.media)} ${h.media === 1 ? "aula" : "aulas"} por dia</b>.
+         <div class="tiny muted" style="margin-top:4px">${h.total} ${h.total === 1 ? "aula concluída" : "aulas concluídas"} em ${h.dias} ${h.dias === 1 ? "dia" : "dias"} de estudo${h.recente ? ", nos últimos 30 dias" : ""}.</div>
+         <button type="button" class="btn xs ghost" style="margin-top:8px" data-act="usarHabito" data-v="${h.media}">Usar ${fmtN(h.media)}</button></div>`
+    : `<div class="info-box" style="margin-bottom:12px">💡 Ainda não tenho dados para sugerir. Conclua algumas aulas e eu calculo quantas você costuma estudar por dia.</div>`;
+  showModal("Aulas por dia", `
+    ${dica}
+    <div class="field">
+      <label for="dlIn">Quantas aulas (conteúdos) por dia você vai estudar?</label>
+      <input id="dlIn" name="dailyLessons" class="input" type="number" inputmode="decimal" min="0.1" max="100" step="any" value="${Number(c.dailyLessons) || ""}" placeholder="Ex: 2 ou 1.5">
+      <div class="hint">Cada conteúdo conta como uma aula. Com isso eu calculo em quantos dias você termina e quantos dias livres sobram até a prova.</div>
+    </div>
+  `, "Salvar", (vals)=>{
+    const raw = String(vals.dailyLessons || "").replace(",", ".").trim();
+    const n = raw === "" ? 0 : Number(raw);
+    if(isNaN(n) || n < 0 || n > 100) return toast("Informe um valor entre 0,1 e 100 aulas") || false;
+    c.dailyLessons = n;
+    saveDB(); render();
+    toast(n ? "Aulas por dia salvas" : "Plano de aulas removido");
+    return true;
+  });
+};
+
 ACTIONS.setDaily = (el)=>{
   const c = db.concursos.find(x=>x.id === (el.dataset.cid || ui.cid)) || concursoAtual();
   if(!c) return toast("Crie um concurso primeiro");
@@ -4045,6 +4196,7 @@ ACTIONS.toggleTopic = (el)=>{
   const s = c.subjects.find(x=>x.id === el.dataset.sid); if(!s) return;
   const t = s.topics.find(x=>x.id === el.dataset.tid); if(!t) return;
   t.done = !t.done;
+  t.doneAt = t.done ? todayISO() : "";
   if(t.done){ t.lastDone = todayISO(); registrarHistorico("✅", "Concluiu o conteúdo", t.id); }
   saveDB(); render();
 };
@@ -4590,6 +4742,7 @@ ACTIONS.rotDone = (el)=>{
   const t = rotTopic(c, slot);
   if(!t) return toast("Crie um conteúdo nessa matéria primeiro");
   t.done = !t.done;
+  t.doneAt = t.done ? todayISO() : "";
   saveDB(); render();
 };
 
@@ -4614,7 +4767,7 @@ ACTIONS.rotLog = (el)=>{
     const total = (Number(vals.h) || 0) * 60 + (Number(vals.m) || 0);
     if(total <= 0) return toast("Coloque um tempo maior que zero") || false;
     db.log.push({ id: uid(), cid: c.id, sid: slot.sid, tid: slot.tid || null, minutes: total, date: todayISO(), note: t ? t.name : "" });
-    if(vals.feito && t) t.done = true;
+    if(vals.feito && t){ if(!t.done) t.doneAt = todayISO(); t.done = true; }
     registrarHistorico("⏱️", "Estudou " + fmtMin(total), t ? t.id : slot.tid, slot.sid);
     saveDB(); render(); toast("Estudo registrado");
     return true;
@@ -5201,11 +5354,235 @@ ACTIONS.editQuestion = (el)=>{
 };
 
 /* lê o JSON de questões (formato: { titulo, questoes:[{pergunta, opcoes, correta, explicacao}] }) */
+/* ==================================================================
+   LEITOR DE JSON TOLERANTE (conteúdo gerado por IA)
+   - usa o JSON.parse nativo para interpretar;
+   - se falhar, só "arruma a embalagem": escapa aspas soltas dentro dos textos,
+     troca quebras de linha cruas por \n e tira vírgula sobrando. O texto das
+     perguntas, alternativas, gabaritos, explicações e pesos não é alterado;
+   - se ainda for inválido, diz a linha, a coluna e a causa.
+   ================================================================== */
+function ehFimDeString(t, j, ehChave, ctx){
+  const n = t.length;
+  let k = j + 1;
+  while(k < n && /[ \t\r\n]/.test(t[k])) k++;
+  if(k >= n) return true;
+  const c = t[k];
+  if(ehChave) return c === ":";
+  if(c === "}" || c === "]") return true;
+  if(c !== ",") return false;
+  let m = k + 1;
+  while(m < n && /[ \t\r\n]/.test(t[m])) m++;
+  if(m >= n) return true;
+  const d = t[m];
+  if(ctx === "o"){                       // dentro de objeto: depois da vírgula vem um "campo":
+    if(d === "}") return true;
+    if(d !== '"') return false;
+    let e = m + 1;
+    while(e < n && t[e] !== '"' && t[e] !== "\n"){ if(t[e] === "\\") e++; e++; }
+    if(t[e] !== '"') return false;
+    let f = e + 1;
+    while(f < n && /[ \t\r\n]/.test(t[f])) f++;
+    return t[f] === ":";
+  }
+  if(d === '"'){                         // dentro de lista
+    if(/\n/.test(t.slice(k, m))) return true;      // vírgula + quebra de linha + aspas = próximo item
+    let e = m + 1;                                  // na mesma linha: o próximo texto precisa terminar em , ou ]
+    while(e < n && t[e] !== '"' && t[e] !== "\n"){ if(t[e] === "\\") e++; e++; }
+    if(t[e] !== '"') return false;
+    let f = e + 1;
+    while(f < n && /[ \t\r\n]/.test(t[f])) f++;
+    return f >= n || t[f] === "," || t[f] === "]";
+  }
+  return d === "{" || d === "[" || d === "]" || /[-\d]/.test(d) || /^(true|false|null)/.test(t.slice(m, m + 5));
+}
+function repararJSON(t){
+  const n = t.length, saida = [], mapa = [];
+  const pilha = [];
+  let esperaChave = false, i = 0, aspas = 0, quebras = 0, virgulas = 0;
+  const empurra = (str, orig)=>{ saida.push(str); for(let q = 0; q < str.length; q++) mapa.push(orig); };
+  while(i < n){
+    const c = t[i];
+    if(c === '"'){
+      const topo = pilha[pilha.length - 1];
+      const ehChave = topo === "o" && esperaChave;
+      empurra('"', i);
+      let j = i + 1;
+      while(j < n){
+        const d = t[j];
+        if(d === "\\"){
+          const e = t[j + 1];
+          if(e !== undefined && '"\\/bfnrtu'.indexOf(e) >= 0){ empurra(d + e, j); j += 2; continue; }
+          empurra(d, j); j++; continue;       // escape inválido: deixa como está (o diagnóstico avisa)
+        }
+        if(d === '"'){
+          if(ehFimDeString(t, j, ehChave, topo)){ empurra('"', j); j++; break; }
+          empurra('\\"', j); aspas++; j++; continue;
+        }
+        if(d === "\n"){ empurra("\\n", j); quebras++; j++; continue; }
+        if(d === "\r"){ if(t[j + 1] !== "\n"){ empurra("\\n", j); quebras++; } j++; continue; }
+        if(d === "\t"){ empurra("\\t", j); quebras++; j++; continue; }
+        empurra(d, j); j++;
+      }
+      i = j; continue;
+    }
+    if(c === "{"){ pilha.push("o"); esperaChave = true; empurra(c, i); i++; continue; }
+    if(c === "["){ pilha.push("a"); empurra(c, i); i++; continue; }
+    if(c === "}" || c === "]"){ pilha.pop(); esperaChave = false; empurra(c, i); i++; continue; }
+    if(c === ":"){ esperaChave = false; empurra(c, i); i++; continue; }
+    if(c === ","){
+      let k = i + 1;
+      while(k < n && /[ \t\r\n]/.test(t[k])) k++;
+      if(t[k] === "}" || t[k] === "]"){ virgulas++; i++; continue; }      // vírgula sobrando
+      if(pilha[pilha.length - 1] === "o") esperaChave = true;
+      empurra(c, i); i++; continue;
+    }
+    empurra(c, i); i++;
+  }
+  return { texto: saida.join(""), mapa, aspas, quebras, virgulas };
+}
+function mostraChar(c){
+  if(c === undefined) return "o fim do texto";
+  if(c === "\n") return "uma quebra de linha";
+  return "'" + c + "'";
+}
+/* validador estrito: devolve null se estiver certo, ou { pos, causa } do primeiro erro */
+function diagnosticarJSON(t){
+  const n = t.length; let i = 0;
+  const err = (pos, causa)=>({ pos, causa });
+  const ws = ()=>{ while(i < n && /[ \t\n\r]/.test(t[i])) i++; };
+  function texto(){
+    const ini = i; i++;
+    while(i < n){
+      const c = t[i];
+      if(c === '"'){ i++; return null; }
+      if(c === "\\"){
+        const e = t[i + 1];
+        if(e === "u"){
+          if(!/^[0-9a-fA-F]{4}$/.test(t.slice(i + 2, i + 6))) return err(i, "sequência \\u inválida (precisa de 4 dígitos)");
+          i += 6; continue;
+        }
+        if(e === undefined || '"\\/bfnrt'.indexOf(e) < 0) return err(i, "barra invertida seguida de " + mostraChar(e) + " (use \\\\ para uma barra e \\\" para aspas)");
+        i += 2; continue;
+      }
+      if(c < " ") return err(i, "quebra de linha ou tabulação solta dentro de um texto");
+      i++;
+    }
+    return err(ini, "aspas de fechamento ausentes: o texto que começa aqui nunca foi fechado");
+  }
+  function numero(){
+    const m = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?/.exec(t.slice(i));
+    if(!m) return err(i, "número inválido");
+    i += m[0].length; return null;
+  }
+  function valor(){
+    ws();
+    if(i >= n) return err(n, "o JSON termina antes do esperado (falta um valor)");
+    const c = t[i];
+    if(c === "{") return objeto();
+    if(c === "[") return lista();
+    if(c === '"') return texto();
+    if(/[-\d]/.test(c)) return numero();
+    for(const lit of ["true","false","null"]) if(t.startsWith(lit, i)){ i += lit.length; return null; }
+    return err(i, "valor inválido: esperava texto entre aspas, número, true, false, null, { ou [ (encontrei " + mostraChar(c) + ")");
+  }
+  function objeto(){
+    const ini = i; i++; ws();
+    if(t[i] === "}"){ i++; return null; }
+    while(true){
+      ws();
+      if(i >= n) return err(ini, "o { que começa aqui nunca foi fechado");
+      if(t[i] !== '"') return err(i, t[i] === "}" ? "vírgula sobrando antes de }" : "esperava o nome de um campo entre aspas (encontrei " + mostraChar(t[i]) + ")");
+      let e = texto(); if(e) return e;
+      ws();
+      if(t[i] !== ":") return err(i, "esperava ':' depois do nome do campo (encontrei " + mostraChar(t[i]) + ")");
+      i++;
+      e = valor(); if(e) return e;
+      ws();
+      if(i >= n) return err(ini, "o { que começa aqui nunca foi fechado");
+      if(t[i] === ","){ i++; continue; }
+      if(t[i] === "}"){ i++; return null; }
+      return err(i, "esperava ',' ou '}' depois do valor, mas encontrei " + mostraChar(t[i]) + " (falta uma vírgula ou há aspas soltas no texto?)");
+    }
+  }
+  function lista(){
+    const ini = i; i++; ws();
+    if(t[i] === "]"){ i++; return null; }
+    while(true){
+      const e = valor(); if(e) return e;
+      ws();
+      if(i >= n) return err(ini, "o [ que começa aqui nunca foi fechado");
+      if(t[i] === ","){ i++; continue; }
+      if(t[i] === "]"){ i++; return null; }
+      return err(i, "esperava ',' ou ']' depois do item, mas encontrei " + mostraChar(t[i]) + " (falta uma vírgula ou há aspas soltas no texto?)");
+    }
+  }
+  const e = valor(); if(e) return e;
+  ws();
+  if(i < n) return err(i, "há texto depois do fim do JSON");
+  return null;
+}
+function linhaColunaDe(texto, pos){
+  const partes = texto.slice(0, Math.max(0, pos)).split("\n");
+  return { linha: partes.length, coluna: partes[partes.length - 1].length + 1 };
+}
+/* lê o JSON: { ok:true, dados, texto, reparado } ou { ok:false, erro:{ linha, coluna, causa, trecho, marca } } */
+function lerJsonQuestoes(raw){
+  const original = String(raw == null ? "" : raw);
+  let base = original.replace(/^\uFEFF/, "");
+  let ini = original.length - base.length;
+  const cerca = base.match(/^\s*```[a-zA-Z]*[ \t]*\r?\n?/);
+  if(cerca){ ini += cerca[0].length; base = base.slice(cerca[0].length); }
+  base = base.replace(/\r?\n?[ \t]*```\s*$/, "");
+  const lead = base.search(/\S/);
+  if(lead > 0){ ini += lead; base = base.slice(lead); }
+  base = base.replace(/\s+$/, "");
+  if(!base) return { ok:false, vazio:true };
+  try{ return { ok:true, dados: JSON.parse(base), texto: base, reparado: { aspas:0, quebras:0, virgulas:0, extras:false, total:0 } }; }catch(e){}
+
+  /* texto antes/depois do JSON (ex.: "Aqui está:" ... "Espero ter ajudado") */
+  let extras = false;
+  const a = base.search(/[\[{]/);
+  if(a > 0){ ini += a; base = base.slice(a); extras = true; }
+  const z = Math.max(base.lastIndexOf("}"), base.lastIndexOf("]"));
+  if(z >= 0 && z < base.length - 1){ base = base.slice(0, z + 1); extras = true; }
+
+  const rep = repararJSON(base);
+  try{
+    const dados = JSON.parse(rep.texto);
+    const total = rep.aspas + rep.quebras + rep.virgulas + (extras ? 1 : 0);
+    return { ok:true, dados, texto: rep.texto, reparado: { aspas:rep.aspas, quebras:rep.quebras, virgulas:rep.virgulas, extras, total } };
+  }catch(e){}
+
+  let d = diagnosticarJSON(rep.texto) || { pos:0, causa:"JSON inválido" };
+  if(rep.aspas > 0){
+    const sus = /\\n[ \t]*\\"([^"\\\n]{1,40})\\"[ \t]*:/.exec(rep.texto);
+    if(sus && sus.index < d.pos) d = { pos: sus.index, causa: 'no fim desta linha falta uma vírgula (,) ou a aspa de fechamento ("): a linha seguinte começa o campo "' + sus[1] + '" e o texto anterior não foi encerrado' };
+  }
+  const origEmBase = d.pos >= rep.mapa.length ? base.length : (rep.mapa[d.pos] != null ? rep.mapa[d.pos] : 0);
+  const posNoOriginal = ini + origEmBase;
+  const lc = linhaColunaDe(original, posNoOriginal);
+  const linhaTxt = original.split("\n")[lc.linha - 1] || "";
+  const col = Math.min(lc.coluna - 1, linhaTxt.length);
+  const de = Math.max(0, col - 50), ate = Math.min(linhaTxt.length, col + 60);
+  const trecho = (de > 0 ? "…" : "") + linhaTxt.slice(de, ate).replace(/\r$/, "") + (ate < linhaTxt.length ? "…" : "");
+  const marca = " ".repeat(col - de + (de > 0 ? 1 : 0)) + "^";
+  return { ok:false, erro:{ linha: lc.linha, coluna: lc.coluna, causa: d.causa, trecho, marca } };
+}
+function msgReparo(r){
+  const partes = [];
+  if(r.aspas) partes.push(r.aspas + (r.aspas === 1 ? " aspa solta" : " aspas soltas"));
+  if(r.quebras) partes.push(r.quebras + (r.quebras === 1 ? " quebra de linha" : " quebras de linha") + " dentro de texto");
+  if(r.virgulas) partes.push(r.virgulas + (r.virgulas === 1 ? " vírgula sobrando" : " vírgulas sobrando"));
+  if(r.extras) partes.push("texto fora do JSON");
+  return partes.join(", ");
+}
+
 function parseQuestions(raw){
-  const txt = String(raw || "").trim();
-  if(!txt) return { erro:"vazio" };
-  let j;
-  try{ j = JSON.parse(txt); }catch(e){ return { erro:"json" }; }
+  const lido = lerJsonQuestoes(raw);
+  if(lido.vazio) return { erro:"vazio" };
+  if(!lido.ok) return { erro:"json", detalhe: lido.erro };
+  const j = lido.dados;
   const lista = Array.isArray(j) ? j
     : (j.questoes || j.questions || j.perguntas || j.itens || j.lista || null);
   if(!Array.isArray(lista)) return { erro:"estrutura" };
@@ -5252,7 +5629,7 @@ function parseQuestions(raw){
     if(![1,2,3].includes(peso)) peso = 0;
     itens.push({ text, options, correct: idx, comment, peso });
   });
-  return { itens };
+  return { itens, reparado: lido.reparado };
 }
 
 const EXEMPLO_QUESTOES = `{
@@ -5393,6 +5770,30 @@ ACTIONS.exemploQuestoes = ()=>{
     "Aceita de 2 a 5 opções por questão; <b>explicacao</b> é opcional.");
 };
 
+/* mensagens do importador (OK / erro com linha e coluna) */
+function mostrarMsgImp(tipo, html){
+  const el = document.getElementById("impMsg"); if(!el) return;
+  el.className = "impmsg " + tipo;
+  el.innerHTML = html;
+  el.style.display = "";
+}
+function erroJsonHtml(d){
+  return `<b>JSON inválido · linha ${d.linha}, coluna ${d.coluna}</b><div>${esc(d.causa)}.</div>` +
+    `<pre>${esc(d.linha + " │ " + d.trecho)}\n${esc(" ".repeat(String(d.linha).length + 3) + d.marca)}</pre>`;
+}
+ACTIONS.normalizarJsonQ = ()=>{
+  const ta = document.getElementById("impQs"); if(!ta) return;
+  const lido = lerJsonQuestoes(ta.value);
+  if(lido.vazio) return mostrarMsgImp("erro", "<b>Cole primeiro o JSON gerado pela IA.</b>");
+  if(!lido.ok) return mostrarMsgImp("erro", erroJsonHtml(lido.erro));
+  const r = lido.reparado;
+  if(r.total){
+    ta.value = lido.texto;
+    mostrarMsgImp("ok", "<b>✔ JSON válido.</b> Arrumei: " + esc(msgReparo(r)) + ". O texto das perguntas, alternativas, gabaritos, explicações e pesos não foi alterado. Agora é só tocar em Importar.");
+  }else{
+    mostrarMsgImp("ok", "<b>✔ JSON válido.</b> Nada para corrigir. Toque em Importar.");
+  }
+};
 ACTIONS.importQuestions = (el)=>{
   const t = findTopicById(el.dataset.tid)?.topic;
   if(!t) return;
@@ -5403,6 +5804,8 @@ ACTIONS.importQuestions = (el)=>{
       <label for="impQs">JSON das questões</label>
       <textarea id="impQs" name="json" class="input" style="min-height:140px;font-size:12px" placeholder='{"titulo":"...","questoes":[{"pergunta":"...","opcoes":["A","B","C","D","E"],"correta":1,"explicacao":"...","peso":2}]}'></textarea>
       <div class="hint">Aceita <b>{ "questoes": [...] }</b> ou uma lista <b>[...]</b>. Campos: pergunta, opcoes, correta, explicacao e peso (opcional: 1 fácil, 2 médio, 3 difícil).</div>
+      <button type="button" class="btn sm block" style="margin-top:8px" data-act="normalizarJsonQ">🧹 Normalizar aspas (conteúdo da IA)</button>
+      <div id="impMsg" class="impmsg" style="display:none" role="status"></div>
       <button type="button" class="btn sm ghost block" style="margin-top:8px" data-act="exemploQuestoes">ℹ️ Ver exemplo de JSON</button>
       <button type="button" class="btn sm block" style="margin-top:8px" data-act="promptQuestoes" data-tid="${t.id}">🤖 Copiar prompt pronto para a IA</button>
     </div>
@@ -5412,7 +5815,12 @@ ACTIONS.importQuestions = (el)=>{
     </div>
   `, "Importar", (vals)=>{
     const res = parseQuestions(vals.json);
-    if(res.erro === "json") return toast("JSON inválido. Confira o exemplo.") || false;
+    if(res.erro === "vazio") return toast("Cole o JSON das questões ou escolha o arquivo") || false;
+    if(res.erro === "json"){
+      mostrarMsgImp("erro", erroJsonHtml(res.detalhe));
+      const d = res.detalhe;
+      return toast("JSON inválido na linha " + d.linha + ", coluna " + d.coluna + ": " + d.causa) || false;
+    }
     if(res.erro === "estrutura") return toast("Não achei o campo 'questoes' no JSON") || false;
     if(!res.itens.length) return toast("Nenhuma questão válida (precisa de pergunta e 2+ opções)") || false;
     let novas = 0, repetidas = 0;
@@ -5428,7 +5836,8 @@ ACTIONS.importQuestions = (el)=>{
     saveDB(); render();
     if(!novas) toast("Essas questões já estão aqui");
     else toast(novas + (novas===1 ? " questão importada" : " questões importadas") +
-      (repetidas ? " · " + repetidas + " já existia(m)" : ""));
+      (repetidas ? " · " + repetidas + " já existia(m)" : "") +
+      (res.reparado && res.reparado.total ? " · arrumei automaticamente: " + msgReparo(res.reparado) : ""));
     return true;
   }, { after: ()=>{
     const inp = document.getElementById("impQsFile");
