@@ -946,7 +946,7 @@ html[data-skin="violeta"][data-theme="light"]{
 
 /* ---------- constantes ---------- */
 const STORAGE_KEY = "helpestudo_v1";
-const APP_VERSION = "4.1";
+const APP_VERSION = "4.2";
 const DIFFS = [
   { v: 0, label: "Muito difícil" },
   { v: 3, label: "Difícil" },
@@ -1746,6 +1746,7 @@ function viewSubject(c){
   const hrs = fmtMin(subjectMinutes(c, s.id));
   const done = s.topics.filter(t=>t.done).length;
   const revisar = s.topics.filter(t=>needsReview(t));
+  const temRevisarTempo = s.topics.some(t=>revisaoDe(t));
 
   const selOn = selAtivo("topics", s.id);
   const topics = s.topics.length
@@ -1811,10 +1812,9 @@ function viewSubject(c){
       </div>
     </div>
 
-    ${revisar.length ? `<div class="warn">
-      <div class="wt"><b>⚠️ REVISAR ESSA MATÉRIA E PRATICAR!</b>
-        <span>${revisar.length} conteúdo${revisar.length===1?"":"s"} com dificuldade entre I e III: ${esc(revisar.slice(0,3).map(t=>t.name).join(", "))}${revisar.length>3?"…":""}</span></div>
-      <button class="btn xs" data-act="openTopic" data-sid="${s.id}" data-tid="${revisar[0].id}">Ver</button>
+    ${(revisar.length || temRevisarTempo) ? `<div class="warn">
+      <div class="wt"><b>⚠️ REVISAR ESSA MATÉRIA E PRATICAR!</b></div>
+      <button class="btn xs" data-act="revVer" data-sid="${s.id}">Ver</button>
     </div>` : ""}
 
     <div class="sec">
@@ -3900,6 +3900,46 @@ function habitoAulas(c){
   return { total: usadas.length, dias, media: Math.round(usadas.length / dias * 10) / 10, recente: recentes.length > 0 };
 }
 ACTIONS.usarHabito = (el)=>{ const i = document.getElementById("dlIn"); if(i){ i.value = el.dataset.v; i.focus(); } };
+/* janelinha do aviso "Revisar essa matéria": dificuldade (em cima) e revisar por tempo (embaixo) */
+ACTIONS.revVer = (el)=>{
+  const c = concursoAtual(); if(!c) return;
+  const sb = c.subjects.find(x=>x.id === el.dataset.sid); if(!sb) return;
+  const dif = sb.topics.filter(t=>needsReview(t)).sort((a,b)=>Number(a.difficulty) - Number(b.difficulty));
+  const tempo = sb.topics.map(t=>({ t, r: revisaoDe(t) })).filter(x=>x.r).sort((a,b)=>b.r.dias - a.r.dias);
+  const linhaDif = t=>{
+    const idx = DIFFS.findIndex(d=>d.v === Number(t.difficulty));
+    return `<div class="item" data-act="revAbrir" data-sid="${sb.id}" data-tid="${t.id}">
+      <span class="txt"><b>${esc(t.name)}</b><span>Nível ${ROMAN[idx] || ""} · ${esc(diffLabel(t.difficulty))}</span></span>
+      <span class="right"><span class="badge d${t.difficulty}">${ROMAN[idx] || ""}</span><span class="chev">›</span></span>
+    </div>`;
+  };
+  const linhaTempo = x=>`<div class="item" data-act="revAbrir" data-sid="${sb.id}" data-tid="${x.t.id}">
+      <span class="txt"><b>${esc(x.t.name)}</b><span>Faz ${x.r.dias} dias que você estudou</span></span>
+      <span class="right"><span class="badge rev-${x.r.nivel}">${x.r.nivel === "vermelho" ? "🔴" : "🟠"}</span><span class="chev">›</span></span>
+    </div>`;
+  const root = document.getElementById("exemploRoot");
+  root.innerHTML = `
+    <div class="modal-backdrop" data-act="closeExemplo"></div>
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3>⚠️ Revisar e praticar</h3>
+        <button class="icon-btn sm" data-act="closeExemplo" aria-label="Fechar">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="small muted" style="margin-bottom:12px">${esc(sb.name)} · toque em um conteúdo para abrir e praticar.</p>
+        <div class="eyebrow" style="margin:4px 0 8px">DIFICULDADE (níveis I a III)</div>
+        ${dif.length ? `<div class="list">${dif.map(linhaDif).join("")}</div>` : '<div class="tiny muted" style="margin-bottom:6px">Nenhum conteúdo marcado com dificuldade. 🎉</div>'}
+        <div class="eyebrow" style="margin:18px 0 8px">REVISAR POR TEMPO</div>
+        ${tempo.length ? `<div class="list">${tempo.map(linhaTempo).join("")}</div>` : '<div class="tiny muted">Nenhum conteúdo parado há muito tempo. 🎉</div>'}
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn ghost" data-act="closeExemplo">Fechar</button>
+      </div>
+    </div>`;
+  root.classList.add("open");
+};
+ACTIONS.revAbrir = (el)=>{ closeExemplo(); ACTIONS.openTopic(el); };
+
 ACTIONS.homeCard = (el)=>{
   const v = el.dataset.v === "aulas" ? "aulas" : "horas";
   db.profile.homeCard = v;        // fica salvo: o último escolhido
