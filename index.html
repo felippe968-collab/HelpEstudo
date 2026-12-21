@@ -946,7 +946,7 @@ html[data-skin="violeta"][data-theme="light"]{
 
 /* ---------- constantes ---------- */
 const STORAGE_KEY = "helpestudo_v1";
-const APP_VERSION = "4.2";
+const APP_VERSION = "4.3";
 const DIFFS = [
   { v: 0, label: "Muito difícil" },
   { v: 3, label: "Difícil" },
@@ -1921,12 +1921,10 @@ function viewTopic(c){
     </div>
 
     <div class="card">
-      <div class="card-title"><h3>📕 Ebook / PDF</h3><span class="sp"></span>
-        <label class="btn xs" style="cursor:pointer">+ PDF
-          <input type="file" accept="application/pdf,.pdf" data-act-change="pdfFile" data-tid="${t.id}" style="display:none">
-        </label>
-      </div>
-      ${(t.pdfs||[]).length ? t.pdfs.map(f=>pdfHtml(t, f)).join("") : '<div class="empty">Escolha o PDF (ebook) desta aula. Ele fica salvo no aparelho e abre com um toque.</div>'}
+      <div class="card-title"><h3>🗒️ Observação</h3></div>
+      <textarea class="input" data-act-input="saveNotes" data-act-change="saveNotes" data-tid="${t.id}" style="min-height:110px;resize:vertical" placeholder="Anote algo simples sobre esta aula…">${esc(t.notes||"")}</textarea>
+      <p class="hint" id="obsHint">Salva sozinho enquanto você escreve.</p>
+      <button class="btn xs ghost" style="margin-top:6px" data-act="pdfObsTopic" data-tid="${t.id}">📄 Gerar PDF desta observação</button>
     </div>
 
     <div class="card">
@@ -1959,15 +1957,17 @@ function viewTopic(c){
       <p class="hint" style="text-align:center">Isso abate direto das horas restantes do concurso (${fmtMin(totalMin)} nesta matéria).</p>
     </div>
 
-    ${mnemoCardHtml(t)}
-
     ${revCardHtml(t)}
 
+    ${mnemoCardHtml(t)}
+
     <div class="card">
-      <div class="card-title"><h3>🗒️ Observação</h3></div>
-      <textarea class="input" data-act-input="saveNotes" data-act-change="saveNotes" data-tid="${t.id}" style="min-height:110px;resize:vertical" placeholder="Anote algo simples sobre esta aula…">${esc(t.notes||"")}</textarea>
-      <p class="hint" id="obsHint">Salva sozinho enquanto você escreve.</p>
-      <button class="btn xs ghost" style="margin-top:6px" data-act="pdfObsTopic" data-tid="${t.id}">📄 Gerar PDF desta observação</button>
+      <div class="card-title"><h3>📕 Ebook / PDF</h3><span class="sp"></span>
+        <label class="btn xs" style="cursor:pointer">+ PDF
+          <input type="file" accept="application/pdf,.pdf" data-act-change="pdfFile" data-tid="${t.id}" style="display:none">
+        </label>
+      </div>
+      ${(t.pdfs||[]).length ? t.pdfs.map(f=>pdfHtml(t, f)).join("") : '<div class="empty">Escolha o PDF (ebook) desta aula. Ele fica salvo no aparelho e abre com um toque.</div>'}
     </div>
 
     <div class="card">
