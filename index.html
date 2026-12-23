@@ -779,6 +779,19 @@ html[data-skin="violeta"][data-theme="light"]{
 .impmsg.ok{border:1px solid #22c55e;background:rgba(34,197,94,.1)}
 .impmsg.erro{border:1px solid #ef4444;background:rgba(239,68,68,.1)}
 .impmsg pre{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:'Courier New',monospace;font-size:11px}
+/* BOTÃO ELÁSTICO (aperta e estica como borracha; volta com mola) */
+.elastico-wrap{display:flex;flex-direction:column;align-items:center;gap:6px;margin-bottom:16px}
+.elastico{display:inline-flex;align-items:center;gap:10px;padding:12px 26px;border-radius:999px;border:2px solid var(--line-2);background:var(--card-2);color:var(--txt);font-weight:800;letter-spacing:.12em;font-size:14px;cursor:pointer;transform-origin:center;-webkit-tap-highlight-color:transparent;
+  transition:transform .5s cubic-bezier(.34,1.8,.5,1),padding .45s cubic-bezier(.34,1.8,.5,1),background .3s ease,border-color .3s ease,box-shadow .3s ease}
+.elastico:active{transform:scale(1.14,.86);transition:transform .08s ease-out}
+.elastico .el-ico{font-size:18px;display:inline-block;transition:transform .5s cubic-bezier(.34,1.8,.5,1)}
+.elastico .el-st{font-size:10px;letter-spacing:.1em;padding:3px 9px;border-radius:99px;background:rgba(127,127,127,.22)}
+.elastico.on{background:linear-gradient(135deg,var(--accent),var(--accent-2));border-color:transparent;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.35);box-shadow:0 12px 28px -12px var(--accent);padding:12px 38px}
+.elastico.on .el-ico{transform:rotate(180deg) scale(1.15)}
+.elastico.on .el-st{background:rgba(0,0,0,.25)}
+.elastico.pop{animation:elastico .75s cubic-bezier(.2,.8,.2,1)}
+@keyframes elastico{0%{transform:scale(1,1)}18%{transform:scale(1.3,.72)}38%{transform:scale(.82,1.22)}56%{transform:scale(1.12,.9)}72%{transform:scale(.96,1.05)}88%{transform:scale(1.02,.99)}100%{transform:scale(1,1)}}
+@media (prefers-reduced-motion:reduce){.elastico.pop{animation:none}.elastico,.elastico .el-ico{transition:none}}
 /* mnemônicas */
 .mn{border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:10px;background:var(--card-2)}
 .mn-head{display:flex;align-items:center;gap:8px}
@@ -946,7 +959,7 @@ html[data-skin="violeta"][data-theme="light"]{
 
 /* ---------- constantes ---------- */
 const STORAGE_KEY = "helpestudo_v1";
-const APP_VERSION = "4.3";
+const APP_VERSION = "4.5";
 const DIFFS = [
   { v: 0, label: "Muito difícil" },
   { v: 3, label: "Difícil" },
@@ -1390,6 +1403,47 @@ function selectConcurso(cid){
 /* ==================================================================
    RENDER PRINCIPAL
    ================================================================== */
+/* ==================================================================
+   LEMBRAR A ALTURA DA PÁGINA: ao tocar em "voltar", a tela anterior reaparece
+   exatamente onde estava. Telas novas (ir para a frente) abrem no topo.
+   ================================================================== */
+const navPos = {};                 // altura guardada de cada tela
+let navChaveAnt = null, navNivelAnt = 0, navScrollAtual = 0;
+window.addEventListener("scroll", ()=>{ navScrollAtual = window.scrollY || 0; }, { passive:true });
+function navChave(){
+  const p = ui.practice;
+  if(p) return "pratica:" + p.type + ":" + (p.tid || "misto");
+  if(ui.mix) return "misto-assistente:" + (ui.mix.step || 1);
+  if(ui.tab === "subject") return "subject:" + ui.sid;
+  if(ui.tab === "topic") return "topic:" + ui.sid + ":" + ui.tid;
+  if(ui.tab === "practice") return "practice:" + (ui.psub || "");
+  return String(ui.tab);
+}
+/* quanto mais "fundo" na navegação, maior o nível (voltar = nível menor) */
+function navNivel(){
+  if(ui.practice) return 5;
+  if(ui.mix) return Number(ui.mix.step) || 1;
+  if(ui.tab === "topic") return 2;
+  if(ui.tab === "subject") return 1;
+  if(ui.tab === "practice" && ui.psub) return 1;
+  return 0;
+}
+function navAntes(){
+  const k = navChave();
+  if(navChaveAnt !== null && k !== navChaveAnt) navPos[navChaveAnt] = Math.max(navScrollAtual, window.scrollY || 0);
+  return k;
+}
+function navDepois(k){
+  if(navChaveAnt === null){ navChaveAnt = k; navNivelAnt = navNivel(); return; }
+  if(k === navChaveAnt) return;                       // mesma tela (só atualizou): não mexe na rolagem
+  const nv = navNivel();
+  const voltou = nv < navNivelAnt && navPos[k] != null;
+  const y = voltou ? navPos[k] : 0;
+  const ir = ()=>window.scrollTo({ top:y, behavior:"instant" in window ? "instant" : "auto" });
+  ir(); navScrollAtual = y;
+  if(voltou) requestAnimationFrame(ir);               // 2ª passada: caso imagens/fontes mudem a altura
+  navChaveAnt = k; navNivelAnt = nv;
+}
 function render(){
   if(!db || !db.profile || !db.profile.name){
     document.getElementById("onboarding").classList.remove("hidden");
@@ -1406,8 +1460,10 @@ function render(){
   if(!ui.skinPrev) aplicarSkin(skinSalva());
   renderTopbar();
   renderStrip();
+  const navK = navAntes();
   renderView();
   renderNav();
+  navDepois(navK);
   syncMixTimer();
 }
 
@@ -2398,6 +2454,17 @@ function renderEscolherNivel(t, p){
       <button class="btn primary block" style="margin-top:14px" data-act="startNivel" ${total ? "" : "disabled"}>▶️ Praticar${total ? " (" + total + ")" : ""}</button>
     </div>`;
 }
+function aleatorioBtnHtml(p){
+  const on = !!p.aleatorio;
+  return `<div class="elastico-wrap">
+    <button type="button" class="elastico ${on ? "on" : ""} ${p.pop ? "pop" : ""}" data-act="toggleAleatorio" aria-pressed="${on}">
+      <span class="el-ico">🔀</span><span>ALEATÓRIO</span><span class="el-st">${on ? "LIGADO" : "DESLIGADO"}</span>
+    </button>
+    <span class="tiny muted">${on ? "As questões vêm em ordem aleatória." : "As questões vêm na ordem em que estão."}</span>
+  </div>`;
+}
+/* ordem da rodada: aleatória (se o botão estiver ligado) ou a original */
+function ordemPratica(p, ids){ return (p.type === "quiz" && p.aleatorio) ? embaralhar(ids) : ids; }
 function renderSetupPratica(t, p){
   const total = fonteDaPratica(t, p.type).length;
   const prog = (t.progresso || {})[p.type];
@@ -2416,6 +2483,7 @@ function renderSetupPratica(t, p){
       <h2>Praticar</h2>
     </div>
     <div class="practice-stage">
+      ${p.type === "quiz" ? aleatorioBtnHtml(p) : ""}
       <div class="eyebrow">${esc(t.name)}</div>
       <div class="qtext" style="font-size:19px">Quantas ${tipoTxt(p.type, 2)} você quer fazer?</div>
       <p class="small muted" style="margin-top:4px">Este conteúdo tem ${total} ${tipoTxt(p.type, total)}.</p>
@@ -2982,7 +3050,7 @@ ACTIONS.startQty = (el)=>{
   const f = findTopicById(p.tid); if(!f) return;
   const fonte = fonteDaPratica(f.topic, p.type);
   const q = el.dataset.q === "all" ? fonte.length : Math.min(Number(el.dataset.q) || fonte.length, fonte.length);
-  p.itemsId = fonte.slice(0, q).map(x=>x.id);
+  p.itemsId = (p.type === "quiz" && p.aleatorio ? embaralhar(fonte) : fonte).slice(0, q).map(x=>x.id);
   p.setup = false;
   p.index = 0; p.hits = 0; p.misses = 0; p.answered = null;
   p.revealed = false; p.flipped = false; p.summary = false; p.resps = {}; p.respEdit = null;
@@ -6073,7 +6141,7 @@ ACTIONS.startNivel = ()=>{
   const set = new Set(p.niveisSel || []);
   const ids = f.topic.questions.filter(q=>set.has(Number(q.peso))).map(q=>q.id);
   if(!ids.length) return toast("Marque ao menos um nível");
-  p.itemsId = ids;
+  p.itemsId = ordemPratica(p, ids);
   resetRodada(p); render();
 };
 ACTIONS.startDif = ()=>{
@@ -6081,8 +6149,15 @@ ACTIONS.startDif = ()=>{
   const f = findTopicById(p.tid); if(!f) return;
   const dif = questoesDificeis(f.topic);
   if(!dif.length) return toast("Ainda não há questões com dificuldade");
-  p.itemsId = dif.map(q=>q.id);
+  p.itemsId = ordemPratica(p, dif.map(q=>q.id));
   resetRodada(p); render();
+};
+ACTIONS.toggleAleatorio = ()=>{
+  const p = ui.practice; if(!p || p.type !== "quiz") return;
+  p.aleatorio = !p.aleatorio;
+  p.pop = true;                                   // dispara a animação elástica uma vez
+  render();
+  setTimeout(()=>{ if(ui.practice) ui.practice.pop = false; }, 900);
 };
 ACTIONS.escolherQ = ()=>{ const p = ui.practice; if(!p) return; p.escolher = true; p.selIds = p.selIds || []; render(); };
 ACTIONS.voltarSetupQ = ()=>{ const p = ui.practice; if(!p) return; p.escolher = false; render(); };
@@ -6109,7 +6184,7 @@ ACTIONS.startSel = ()=>{
   const set = new Set(p.selIds || []);
   const ids = f.topic.questions.filter(q=>set.has(q.id)).map(q=>q.id);
   if(!ids.length) return toast("Marque ao menos uma questão");
-  p.itemsId = ids;
+  p.itemsId = ordemPratica(p, ids);
   resetRodada(p); render();
 };
 function renderEscolherQ(t, p){
