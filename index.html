@@ -959,7 +959,7 @@ html[data-skin="violeta"][data-theme="light"]{
 
 /* ---------- constantes ---------- */
 const STORAGE_KEY = "helpestudo_v1";
-const APP_VERSION = "4.5";
+const APP_VERSION = "6.0";
 const DIFFS = [
   { v: 0, label: "Muito difícil" },
   { v: 3, label: "Difícil" },
@@ -2596,14 +2596,14 @@ function renderRunner(c){
     const i = Math.min(p.index, items.length-1);
     const q = items[i];
     const respondida = (p.answered !== null && p.answered !== undefined);
-    const opcoes = q.options.map((o,oi)=>{
+    const opcoes = opcoesDaQuestao(p, q).map(({ orig, letra, texto })=>{
       let cls = "";
       if(respondida){
-        if(oi === Number(q.correct)) cls = " ok";
-        else if(oi === Number(p.answered)) cls = " bad";
+        if(orig === Number(q.correct)) cls = " ok";
+        else if(orig === Number(p.answered)) cls = " bad";
       }
-      return `<button class="opt${cls}" data-act="answerQuestion" data-i="${oi}" ${respondida ? 'aria-disabled="true"' : ""}>
-        <span class="ltr">${LETRAS[oi] || oi+1}</span><span class="otxt">${esc(o)}</span>
+      return `<button class="opt${cls}" data-act="answerQuestion" data-i="${orig}" ${respondida ? 'aria-disabled="true"' : ""}>
+        <span class="ltr">${letra}</span><span class="otxt">${esc(texto)}</span>
       </button>`;
     }).join("");
     const acertou = respondida && Number(p.answered) === Number(q.correct);
@@ -2623,7 +2623,7 @@ function renderRunner(c){
         <div class="tiny muted">Escolha a alternativa correta</div>
         ${opcoes}
         ${respondida ? `<div class="qcomment">
-            <b style="color:${acertou?"var(--x8ff0b3)":"var(--xffb0b0)"}">${acertou ? "✔ Acertou!" : "✖ Errou. A correta é " + (LETRAS[q.correct]||"") + ": " + esc(q.options[q.correct]||"")}</b>
+            <b style="color:${acertou?"var(--x8ff0b3)":"var(--xffb0b0)"}">${acertou ? "✔ Acertou!" : "✖ Errou. A correta é " + letraCorreta(p, q).letra + ": " + esc(q.options[q.correct]||"")}</b>
             ${q.comment ? `<div style="margin-top:6px">${esc(q.comment)}</div>` : ""}
           </div>` : ""}
       </div>
@@ -5997,6 +5997,35 @@ function embaralhar(arr){
   for(let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
+/* ---------- alternativas embaralhadas (o gabarito continua certo) ----------
+   Guardamos, por questão e por prática, a ordem em que as alternativas
+   aparecem: ordem[posicaoNaTela] = indiceOriginal. Assim o data-i continua
+   sendo o índice original (a correção não muda) e só a letra/posição muda. */
+function ordemOpcoes(p, q){
+  if(!p || !q) return (q && q.options ? q.options.map((_, i)=>i) : []);
+  const n = (q.options || []).length;
+  p.ordem = p.ordem || {};
+  const salva = p.ordem[q.id];
+  if(Array.isArray(salva) && salva.length === n) return salva;
+  const ord = embaralhar(Array.from({ length:n }, (_, i)=>i));
+  p.ordem[q.id] = ord;
+  return ord;
+}
+/* lista pronta pra desenhar: { orig, pos, letra, texto } */
+function opcoesDaQuestao(p, q){
+  return ordemOpcoes(p, q).map((orig, pos)=>({
+    orig, pos,
+    letra: LETRAS[pos] || String(pos + 1),
+    texto: (q.options || [])[orig]
+  }));
+}
+/* posição/letra da alternativa correta na ordem atual */
+function letraCorreta(p, q){
+  const ord = ordemOpcoes(p, q);
+  const pos = Math.max(0, ord.indexOf(Number(q.correct)));
+  return { pos, letra: LETRAS[pos] || String(pos + 1) };
+}
+
 function resetRodada(p){
   p.index = 0; p.hits = 0; p.misses = 0; p.answered = null;
   p.revealed = false; p.flipped = false; p.summary = false; p.resps = {}; p.respEdit = null;
@@ -6052,21 +6081,23 @@ function iaBtnHtml(respondida){
     ? `<button class="btn sm block" style="margin-top:12px" data-act="pedirIA">🤖 Pedir explicação para IA</button>`
     : "";
 }
-function promptExplicacao(q, marcada){
+function promptExplicacao(q, marcada, p){
   const acertou = Number(marcada) === Number(q.correct);
-  const letra = i => LETRAS[i] || String(i + 1);
-  const opcoes = q.options.map((o,i)=> letra(i) + ") " + o + (i === Number(marcada) ? "   ← MARCADA POR MIM" : "")).join("\n");
+  const lista = p ? opcoesDaQuestao(p, q) : q.options.map((o, i)=>({ orig:i, letra:LETRAS[i] || String(i + 1), texto:o }));
+  const opcoes = lista.map(o=> o.letra + ") " + o.texto + (o.orig === Number(marcada) ? "   ← MARCADA POR MIM" : "")).join("\n");
+  const letraMarcada = (lista.find(o=>o.orig === Number(marcada)) || {}).letra || "";
+  const letraGab = (lista.find(o=>o.orig === Number(q.correct)) || {}).letra || "";
   return "Por favor, explique de forma bem simples e didática a questão abaixo, que eu " + (acertou ? "ACERTEI" : "ERREI") +
     ". Pode explicar usando uma linguagem simples e bem resumida. A questão é a seguinte:\n\n" +
     q.text + "\n\n" + opcoes + "\n\n" +
-    "Alternativa que eu marquei: " + letra(Number(marcada)) + "\n" +
-    "Gabarito (resposta correta): " + letra(Number(q.correct));
+    "Alternativa que eu marquei: " + letraMarcada + "\n" +
+    "Gabarito (resposta correta): " + letraGab;
 }
 ACTIONS.pedirIA = ()=>{
   const p = ui.practice; if(!p) return;
   if(p.answered === null || p.answered === undefined) return toast("Responda a questão primeiro");
   const q = questaoAtual(p); if(!q) return;
-  exemploBox("🤖 Pedir explicação para IA", promptExplicacao(q, p.answered),
+  exemploBox("🤖 Pedir explicação para IA", promptExplicacao(q, p.answered, p),
     "Copie o prompt e cole na sua IA. A alternativa que você marcou já está indicada.",
     "📋 Copiar prompt", "Prompt copiado. Cole na sua IA.");
 };
@@ -6506,14 +6537,14 @@ function renderMixRunner(c){
       </div>`;
   }
   const respondida = (p.answered !== null && p.answered !== undefined);
-  const opcoes = q.options.map((o,oi)=>{
+  const opcoes = opcoesDaQuestao(p, q).map(({ orig, letra, texto })=>{
     let cls = "";
     if(respondida){
-      if(oi === Number(q.correct)) cls = " ok";
-      else if(oi === Number(p.answered)) cls = " bad";
+      if(orig === Number(q.correct)) cls = " ok";
+      else if(orig === Number(p.answered)) cls = " bad";
     }
-    return `<button class="opt${cls}" data-act="answerQuestion" data-i="${oi}" ${respondida ? 'aria-disabled="true"' : ""}>
-      <span class="ltr">${LETRAS[oi] || oi + 1}</span><span class="otxt">${esc(o)}</span>
+    return `<button class="opt${cls}" data-act="answerQuestion" data-i="${orig}" ${respondida ? 'aria-disabled="true"' : ""}>
+      <span class="ltr">${letra}</span><span class="otxt">${esc(texto)}</span>
     </button>`;
   }).join("");
   const acertou = respondida && Number(p.answered) === Number(q.correct);
@@ -6526,7 +6557,7 @@ function renderMixRunner(c){
       <div class="tiny muted">Escolha a alternativa correta</div>
       ${opcoes}
       ${respondida ? `<div class="qcomment">
-          <b style="color:${acertou ? "var(--x8ff0b3)" : "var(--xffb0b0)"}">${acertou ? "✔ Acertou!" : "✖ Errou. A correta é " + (LETRAS[q.correct] || "") + ": " + esc(q.options[q.correct] || "")}</b>
+          <b style="color:${acertou ? "var(--x8ff0b3)" : "var(--xffb0b0)"}">${acertou ? "✔ Acertou!" : "✖ Errou. A correta é " + letraCorreta(p, q).letra + ": " + esc(q.options[q.correct] || "")}</b>
           ${q.comment ? `<div style="margin-top:6px">${esc(q.comment)}</div>` : ""}
         </div>` : ""}
     </div>
